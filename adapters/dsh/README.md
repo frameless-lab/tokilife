@@ -2,15 +2,15 @@
 
 > **任务单**：`V1-002-DSH`
 > **已对齐契约**：Feiyu Core HTTP API v1（修订 `v1-r2`，SHA-256: `dc91ef89d1c778551c69889a306b947bd491bffdd97ad4732935ab61b95d988b`）
-> **包名**：`dsh-tokilife`（开发仓 manifest 仍为 `@local/dsh-feiyu-virtual-life`，正式元数据由打包脚本生成）
+> **正式包名**：`dsh-tokilife`（发行元数据由打包脚本生成）
 
 ## 安装
 
 在 DeepSeek Harness 中安装正式版：
 
-> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.0`，安装完成后告诉我是否要重启 DSH。
+> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.1`，安装完成后告诉我是否要重启 DSH。
 
-也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.0.0`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，并新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动，使用本地图库不需要生图 Key。
+也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.0.1`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，并新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动，使用本地图库不需要生图 Key。
 
 ## 这个包在 DSH 里是什么
 

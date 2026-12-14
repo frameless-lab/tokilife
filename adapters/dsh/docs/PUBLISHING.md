@@ -6,7 +6,7 @@
 
 用户可以将带版本的包名填进 DSH 的安装框，或把下面这句话发给 DSH 的助手：
 
-> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.0`，安装完成后告诉我是否要重启 DSH。
+> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.1`，安装完成后告诉我是否要重启 DSH。
 
 DSH 会把 bundle 装进当前 profile 并加入插件组合。初次启动后，Core 和 Studio 由 DSH 托管，用户可按指南导入公开样例或自己的相册。 [DSH 插件管理器说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/boot/plugin-manager/README.zh.md) · [DSH 安装界面说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-plugin-manager/README.zh.md)
 

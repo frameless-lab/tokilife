@@ -14,15 +14,15 @@
 
 在 DeepSeek Harness 中安装：
 
-> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.0`，安装完成后告诉我是否要重启 DSH。
+> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.1`，安装完成后告诉我是否要重启 DSH。
 
-也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.0.0`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，再新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动，使用已有图库不需要生图 Key。[npm](https://www.npmjs.com/package/dsh-tokilife) · [Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.0.0)
+也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.0.1`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，再新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动，使用已有图库不需要生图 Key。[npm](https://www.npmjs.com/package/dsh-tokilife) · [Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.0.1)
 
-Windows x64 离线安装：下载 [v1.0.0 Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.0.0) 的 ZIP，在 DSH 中安装解压后的 `bundle/`，再把同包的 `assets-sample/` 导入空相册。想先试一张图，可以说「试穿鼠尾草绿开衫」。移动端通过 DSH Go 连接桌面 DSH 后，可按指南启用 `host_file`。[安装、样例导入与回滚](adapters/dsh/INSTALL_AND_ROLLBACK.md)
+Windows x64 离线安装：下载 [v1.0.1 Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.0.1) 的 ZIP，在 DSH 中安装解压后的 `bundle/`，再把同包的 `assets-sample/` 导入空相册。想先试一张图，可以说「试穿鼠尾草绿开衫」。移动端通过 DSH Go 连接桌面 DSH 后，可按指南启用 `host_file`。[安装、样例导入与回滚](adapters/dsh/INSTALL_AND_ROLLBACK.md)
 
 随包插画覆盖白天书桌、傍晚阳台、深夜床头灯 GIF 和试穿人台。大肥鱼二创图库由用户另行配置。软件采用 MIT 许可。 [素材出处与分发范围](ASSETS_NOTICE) · [软件许可](LICENSE)
 
-[V1.0.0 发布说明](docs/RELEASE_V1.0.0.md) · [产品边界](docs/FEIYU_LIFE_V1_SPEC.md) · [后续路线图](docs/ROADMAP.md)
+[V1.0.1 发布说明](docs/RELEASE_V1.0.1.md) · [产品边界](docs/FEIYU_LIFE_V1_SPEC.md) · [后续路线图](docs/ROADMAP.md)
 
 ## AI 致谢
 
@@ -151,4 +151,4 @@ python tools/studio_gen.py --provider manual_handoff --batch shotlist.json --out
 
 在支持工具调用的宿主里，可以先问“你有哪些衣服可以试穿？”，再说“试穿兔耳那套”“再换一件看看”。临时试穿不改变当天穿搭。只有明确选定并且当前时段有可用日常图，才会正式换装。试穿默认滚动两小时 3 次，日常默认 35 分钟 2 张。投递成功后计数。
 
-[协议与清单字段](docs/CORE_HTTP_API_CONTRACT.md#衣橱与场景优先) · [沙盒镜头表](docs/V1_STARTER_PACK.md#试穿清单)
+[协议与清单字段](docs/CORE_HTTP_API_CONTRACT.md#衣橱与场景优先)

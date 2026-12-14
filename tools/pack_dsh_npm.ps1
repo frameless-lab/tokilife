@@ -62,7 +62,7 @@ try {
     }
     [IO.File]::WriteAllText($manifest, ($package | ConvertTo-Json -Depth 30) + "`n", $utf8)
 
-    foreach ($file in @('client.js', 'cordis.patch.yml', 'config.example.yaml', 'README.md')) {
+    foreach ($file in @('client.js', 'cordis.patch.yml', 'config.example.yaml')) {
         $target = Join-Path $stage $file
         $text = [IO.File]::ReadAllText($target)
         if (-not $text.Contains($localName)) { throw "Expected bundle name missing in $file" }
