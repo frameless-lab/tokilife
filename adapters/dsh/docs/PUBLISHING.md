@@ -2,9 +2,9 @@
 
 ## 用户安装入口
 
-当前 Windows x64 候选包使用解压安装。将包中的 `bundle/` 目录交给 DSH 的「插件 → 添加插件」，也可以在 DSH 会话中说「请用 plugin_manager 安装我解压到指定目录的 TokiLife 插件」。详见[安装与回滚](../INSTALL_AND_ROLLBACK.md)。
+正式版已发布到 npm，优先使用包名安装。Windows x64 离线包仍可解压安装：将包中的 `bundle/` 目录交给 DSH 的「插件 → 添加插件」，也可以在 DSH 会话中说「请用 plugin_manager 安装我解压到指定目录的 TokiLife 插件」。详见[安装与回滚](../INSTALL_AND_ROLLBACK.md)。
 
-公开 npm 包发布并验收后，用户可以将带版本的包名填进同一个安装框，或把下面这句话发给 DSH 的助手。这里的 `dsh-tokilife` 是拟用包名，以最终发布记录为准。
+用户可以将带版本的包名填进 DSH 的安装框，或把下面这句话发给 DSH 的助手：
 
 > 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.0`，安装完成后告诉我是否要重启 DSH。
 
@@ -16,7 +16,7 @@ V1 采用自带预编译二进制的 npm bundle。安装包必须包含 `bin/tok
 
 | 文件 | 发布时要核对的内容 |
 | --- | --- |
-| [`package.json`](../package.json) | 当前为本地 PoC 包 `@local/dsh-feiyu-virtual-life`、`0.2.0-poc.1`，带 `private: true`。公开发行副本需要实际可发布的包名、对应版本和软件许可，去掉 `private: true`。保留 `dsh.bundle.patch`、`dsh.client`、客户端导出与随包文件清单。 |
+| [`package.json`](../package.json) | 开发仓为本地 PoC 包 `@local/dsh-feiyu-virtual-life`、`0.2.0-poc.1`，带 `private: true`。打包脚本会为公开发行副本生成 `dsh-tokilife`、对应版本、MIT 许可、仓库与平台字段，并去掉 `private: true`。保留 `dsh.bundle.patch`、`dsh.client`、客户端导出与随包文件清单。已发布版本不可覆盖，内容更新需使用新版本号。 |
 | [`cordis.patch.yml`](../cordis.patch.yml) | Host 与 Preset 中引用 bundle 的两个 `name` 都要与公开包名一致。Host 行 ID、Preset 行 ID、Preset 自身 ID 和内部插件 ID 承载现有 profile 兼容，迁移时保留。 |
 | [`client.js`](../client.js) | `window.__ModuleLoader__.load` 的 `id` 与公开包名一致，用于 DSH 装载设置面板。 |
 | [`src/go-runtime.js`](../src/go-runtime.js) | 包内启动器在 Windows 读取 `bin/tokilife.exe`，其他系统读取 `bin/tokilife`。当前首发只验 Windows x64，npm 发行副本应明确平台和架构限制。包内 Go 程序用同一份验过的源码构建，保留 `-trimpath -buildvcs=false`。 |
@@ -29,7 +29,7 @@ V1 采用自带预编译二进制的 npm bundle。安装包必须包含 `bin/tok
 从仓库根目录运行打包脚本。仓库地址需替换成准备公开的实际地址，版本号需对应本次验收版本。脚本生成 Windows x64 tgz 和 SHA-256 校验文件，修改只发生在临时发行目录。
 
 ```powershell
-./tools/pack_dsh_npm.ps1 -Version 1.0.0 -Repository https://github.com/OWNER/REPO -OutputDirectory tmp/npm
+./tools/pack_dsh_npm.ps1 -Version 1.0.1 -Repository https://github.com/frameless-lab/tokilife -OutputDirectory tmp/npm
 ```
 
 1. 确认 npm 包名和发布账号权限。先在独立发行目录准备 bundle，以 `npm pack --dry-run` 检查清单，再打出本地 tgz，用干净 DSH profile 安装包副本。核对客户端设置、Core 和 Studio 启动、样例出图、卸载以及旧包回滚。

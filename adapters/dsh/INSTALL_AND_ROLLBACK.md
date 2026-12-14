@@ -13,7 +13,7 @@
 
 旧 DSH profile 使用固定的包名 `@local/dsh-feiyu-virtual-life`、Host ID `feiyu-virtual-life-host` 和 Preset 行 ID `preset-feiyu-life-poc`。识别现有安装或回滚时使用这些 ID，界面显示名为 TokiLife。
 
-公开 npm 包发布后，可以在同一个 DSH 安装框输入带版本的包名，也可以让 DSH 助手通过 `plugin_manager` 安装。当前候选仍使用本地解压路径。 [npm 发行准备与迁移说明](docs/PUBLISHING.md)
+公开版已发布到 npm（`dsh-tokilife`）。在 DSH 插件页的「添加插件」输入带版本的包名，或把安装指令发给 DSH 助手即可，无需解压。本地的解压安装仍可用于离线或源码构建。 [npm 发行准备与迁移说明](docs/PUBLISHING.md)
 
 ## 从源码准备 Windows 本地 bundle
 
@@ -62,5 +62,5 @@ $bundleDir
 ## 更新与回滚
 
 1. 更新前备份当前 DSH profile 配置，保留上一个可用 bundle。记录当前版本、安装来源和自定义 Host / Preset 配置。用户的 `.tokilife` 配置、凭据和相册状态单独备份。
-2. 卸载时，用 `plugin_manager` 的 `remove_bundle` 移除 `@local/dsh-feiyu-virtual-life`，然后完全退出并重启 DSH。恢复旧版时，用 `install_bundle` 安装备份的旧包，恢复它需要的自定义 Host / Preset 配置。开发链接迁移可通过原包管理器重新指向原目录。
+2. 卸载时，用 `plugin_manager` 的 `remove_bundle` 移除当前安装的包（公开发行版为 `dsh-tokilife`，历史开发包为 `@local/dsh-feiyu-virtual-life`），然后完全退出并重启 DSH。恢复旧版时，用 `install_bundle` 安装备份的旧包，恢复它需要的自定义 Host / Preset 配置。开发链接迁移可通过原包管理器重新指向原目录。
 3. 在「设置 → TokiLife」确认唯一 Host、正确 Preset、相册在线，再验证一张本地照片。持续保留用户图库和状态目录。

@@ -1661,9 +1661,9 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-            h('a', { href: 'https://github.com/minedalang/feiyu-virtual-life', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '项目仓库 ↗'),
+            h('a', { href: 'https://github.com/frameless-lab/tokilife', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '项目仓库 ↗'),
             h('a', { href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '素材版权声明 ↗'),
-            h('a', { href: 'https://github.com/minedalang', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '作者主页 ↗'),
+            h('a', { href: 'https://github.com/frameless-lab', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '作者主页 ↗'),
           ),
         ),
 
