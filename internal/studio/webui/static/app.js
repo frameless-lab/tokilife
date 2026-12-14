@@ -1,0 +1,2442 @@
+(() => {
+  // Display only. Keep samples out of gallery selection, references and job payloads.
+  const DAY_SAMPLE = {url: "/static/seaside.png", shot_id: "海风与晴日"};
+  const NIGHT_SAMPLE = {url: "/static/moonlit-studio.png", shot_id: "月夜画室"};
+
+  function sampleArtwork() {
+    return document.documentElement.dataset.theme === "light" ? DAY_SAMPLE : NIGHT_SAMPLE;
+  }
+
+  const STARTER_META = {
+    face_anchor: {
+      title: "正脸锚图",
+      sub: "定五官与画风",
+    },
+    fullbody_transparent: {
+      title: "全身透明立绘",
+      sub: "原生透明底 + 穿搭",
+    },
+    life_photo: {
+      title: "生活照打底",
+      sub: "固定空镜试机位",
+    },
+    life_photo_pro: {
+      title: "生活照精修",
+      sub: "多图融合精修",
+    },
+  };
+  const RECIPE_ICONS = {
+    face_anchor: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0M6.7 17q5.3-6 10.6 0"/></svg>`,
+    fullbody_transparent: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.4 4.8a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0M4 9l8 1 8-1m-10 1v4.5L8 21m6-11v4.5l2 6.5"/></svg>`,
+    life_photo: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 17l5-4 3 2 5-6 5 6M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg>`,
+    life_photo_pro: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3Q11 11 19 12Q11 13 10 21Q9 13 1 12Q9 11 10 3ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4"/></svg>`,
+  };
+
+  function recipeIcon(recipeId) {
+    return RECIPE_ICONS[recipeId] || RECIPE_ICONS.life_photo;
+  }
+
+
+  const state = {
+    bootstrap: null,
+    channel: null,
+    models: new Map(),
+    starterPresets: [],
+    builtinScenes: [],
+    builtinOutfits: [],
+    library: { paths: {}, status: {}, characters: [], scenes: [], outfits: [] },
+    replenish: { has_api_key: false, config: { enabled: false, preset: "conservative", max_daily_count: 2, min_interval_minutes: 120, max_daily_cny: 1.0, model: "doubao-seedream-5-5-261028" } },
+    openLibraryDrawer: null,
+    sceneFilter: "all",
+    characterFilter: "characters",
+    outfitTextEdited: false,
+    selectedSceneMeta: null,
+    activeStarterId: null,
+    settings: { has_api_key: false, api_key_masked: "", source: "" },
+    mode: "single",
+    refs: [],
+    galleryItems: [],
+    galleryDirectory: "",
+    selectedItemPath: "",
+    pickedRefSlot: null,
+    refRevision: 0,
+    nextShotId: "shot_01",
+    promotePending: false,
+    estimateRevision: 0,
+    galleryRevision: 0,
+    activeJobId: null,
+    pollTimer: null,
+    rerunTarget: null,
+    publishTarget: null,
+    isConfirming: false,
+    isSubmitting: false,
+    cooldownUntil: 0,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    setTimeout(() => el.classList.add("hidden"), 2800);
+  }
+
+  function switchTab(tabName) {
+    for (const btn of document.querySelectorAll(".tab-btn")) {
+      const active = btn.dataset.tab === tabName;
+      btn.classList.toggle("active", active);
+      if (active) {
+        btn.setAttribute("aria-current", "page");
+      } else {
+        btn.removeAttribute("aria-current");
+      }
+    }
+    for (const panel of document.querySelectorAll(".tab-panel")) {
+      panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+    }
+  }
+
+  function formatSourceLabel(src) {
+    if (src === "local_file" || src === "settings_file") return "网页本地保存";
+    if (src === "env") return "环境变量";
+    return "未配置";
+  }
+
+
+
+
+  function renderKeyStatus(settings) {
+    state.settings = settings || { has_api_key: false, api_key_masked: "", source: "" };
+    const pill = $("keySettingsBtn");
+    const envEl = $("envStatus");
+    const box = $("settingsStatusBox");
+    const cfgBadge = $("configKeyBadge");
+    const cfgDetail = $("configKeyDetail");
+
+    if (state.settings.has_api_key) {
+      const masked = state.settings.api_key_masked || "****";
+      const srcLabel = formatSourceLabel(state.settings.source);
+      pill.classList.remove("is-missing");
+      pill.classList.add("is-ready");
+      envEl.textContent = "已配置";
+      box.innerHTML = `<strong style="color:var(--ok)">已配置</strong> · <code>${escapeHtml(masked)}</code> · ${srcLabel}`;
+      cfgBadge.textContent = "已就绪";
+      cfgBadge.className = "badge badge-done";
+      cfgDetail.textContent = `${masked} · ${srcLabel}`;
+    } else {
+      pill.classList.remove("is-ready");
+      pill.classList.add("is-missing");
+      envEl.textContent = "未配置";
+      box.innerHTML = `<strong style="color:var(--warn)">未配置 Key</strong> · 配置后即可生成`;
+      cfgBadge.textContent = "未配置";
+      cfgBadge.className = "badge";
+      cfgDetail.textContent = "请填写 API Key";
+    }
+    if (state.replenish) {
+      state.replenish.has_api_key = Boolean(state.settings.has_api_key);
+      if (!state.settings.has_api_key && state.replenish.config) state.replenish.config.enabled = false;
+      renderReplenishConfig();
+    }
+  }
+
+  async function refreshSettings() {
+    const resp = await fetch("/api/settings", { cache: "no-store" });
+    const data = await resp.json();
+    renderKeyStatus(data);
+    return data;
+  }
+
+  // Illustrative values only. Never register these as channels or send them to /api/settings.
+  const providerExamples = {
+    openai: ["我的生图服务", "https://api.example.com/v1", "image-model"],
+    gemini: ["Gemini 示例", "https://gemini.example.com/v1beta", "gemini-image-example"],
+    custom: ["自建生图服务", "https://images.example.com/api", "custom-image-model"],
+  };
+
+  function renderProviderExample() {
+    const [name, url, model] = providerExamples[$("providerExample").value];
+    $("exampleName").value = name;
+    $("exampleUrl").value = url;
+    $("exampleModel").value = model;
+  }
+
+  function resetKeyInput() {
+    $("apiKeyInput").value = "";
+    $("apiKeyInput").type = "password";
+    $("toggleKeyVisBtn").textContent = "显示";
+  }
+
+  function showProviderPanel(preview) {
+    $("builtinProviderPanel").hidden = preview;
+    $("customProviderPanel").hidden = !preview;
+    $("builtinProviderBtn").setAttribute("aria-pressed", String(!preview));
+    $("customProviderBtn").setAttribute("aria-pressed", String(preview));
+    if (preview) {
+      renderProviderExample();
+      $("apiKeyInput").type = "password";
+      $("toggleKeyVisBtn").textContent = "显示";
+    }
+  }
+
+  function openSettingsModal(hintMsg = "", example = "") {
+    const preview = Boolean(example);
+    const fb = $("settingsFeedback");
+    fb.textContent = hintMsg;
+    fb.className = hintMsg ? "settings-feedback err" : "settings-feedback hidden";
+    resetKeyInput();
+    $("providerExample").value = example || "openai";
+    showProviderPanel(preview);
+    $("settingsModal").showModal();
+    $(preview ? "providerExample" : "apiKeyInput").focus();
+  }
+
+  function closeSettingsModal() {
+    $("settingsModal").close();
+  }
+
+  async function submitSettingsKey(rawKey) {
+    if ($("builtinProviderPanel").hidden || !$("settingsModal").open) return false;
+    const fb = $("settingsFeedback");
+    fb.classList.add("hidden");
+    const resp = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state.bootstrap.channel
+        ? { channel: state.channel.id, api_key: rawKey }
+        : { volcengine_api_key: rawKey }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      const msg = data.detail || "保存 Key 失败";
+      fb.textContent = msg;
+      fb.className = "settings-feedback err";
+      fb.classList.remove("hidden");
+      return false;
+    }
+    renderKeyStatus(data);
+    fb.textContent = data.has_api_key ? `已保存并生效（${data.api_key_masked}）` : "已清空本地保存的 Key";
+    fb.className = "settings-feedback ok";
+    fb.classList.remove("hidden");
+    $("apiKeyInput").value = "";
+    showToast(data.has_api_key ? "API Key 已保存" : "已清空本地 Key");
+    return true;
+  }
+
+  function renderTrafficLight(tl) {
+    const fill = (id, items) => {
+      const ul = $(id);
+      ul.innerHTML = "";
+      for (const txt of items || []) {
+        const li = document.createElement("li");
+        li.textContent = txt;
+        ul.appendChild(li);
+      }
+    };
+    fill("tlGreen", tl.green);
+    fill("tlYellow", tl.yellow);
+    fill("tlRed", tl.red);
+  }
+
+  function getMissingRequiredSlots() {
+    if (state.mode !== "single" || !state.activeStarterId) return [];
+    const recipe = state.starterPresets.find((p) => p.id === state.activeStarterId);
+    if (!recipe || !Array.isArray(recipe.reference_slots)) return [];
+    return recipe.reference_slots.filter(
+      (slot) => slot.required && !state.refs[slot.position - 1],
+    );
+  }
+
+  const customSelectRegistry = new Map();
+
+  function closeAllCustomSelects(except = null) {
+    for (const entry of customSelectRegistry.values()) {
+      if (entry.root === except) continue;
+      entry.root.classList.remove("is-open", "open-up");
+      entry.trigger.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function syncCustomSelect(selectEl) {
+    const entry = customSelectRegistry.get(selectEl);
+    if (!entry) return;
+    const { root, trigger, valueEl, menu } = entry;
+    root.classList.toggle("is-disabled", Boolean(selectEl.disabled));
+    trigger.disabled = Boolean(selectEl.disabled);
+    const options = Array.from(selectEl.options || []);
+    const selectedOpt = options.find((opt) => opt.value === selectEl.value) || options[0] || null;
+    valueEl.textContent = selectedOpt ? selectedOpt.textContent : "";
+    menu.innerHTML = "";
+    for (const opt of options) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cselect-option";
+      btn.setAttribute("role", "option");
+      const isSelected = opt.value === selectEl.value;
+      btn.setAttribute("aria-selected", String(isSelected));
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = opt.textContent;
+      const checkSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      checkSvg.setAttribute("viewBox", "0 0 24 24");
+      checkSvg.setAttribute("aria-hidden", "true");
+      checkSvg.setAttribute("class", "cselect-option-check");
+      checkSvg.innerHTML = '<path d="M5 12.5 10 17l9-10"/>';
+      btn.append(labelSpan, checkSvg);
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (selectEl.disabled) return;
+        const changed = selectEl.value !== opt.value;
+        selectEl.value = opt.value;
+        syncCustomSelect(selectEl);
+        closeAllCustomSelects();
+        if (changed) selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      menu.appendChild(btn);
+    }
+  }
+
+  function enhanceCustomSelect(selectEl) {
+    if (!selectEl || customSelectRegistry.has(selectEl)) {
+      syncCustomSelect(selectEl);
+      return;
+    }
+    const root = document.createElement("div");
+    root.className = "cselect";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "cselect-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    const valueEl = document.createElement("span");
+    valueEl.className = "cselect-value";
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("viewBox", "0 0 24 24");
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.setAttribute("class", "cselect-chevron");
+    chevron.innerHTML = '<path d="m6 9 6 6 6-6"/>';
+    trigger.append(valueEl, chevron);
+
+    const menu = document.createElement("div");
+    menu.className = "cselect-menu";
+    menu.setAttribute("role", "listbox");
+
+    selectEl.parentNode.insertBefore(root, selectEl);
+    root.append(selectEl, trigger, menu);
+    selectEl.classList.add("sr-only");
+    selectEl.tabIndex = -1;
+    selectEl.setAttribute("aria-hidden", "true");
+
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (selectEl.disabled) return;
+      const willOpen = !root.classList.contains("is-open");
+      closeAllCustomSelects(root);
+      if (willOpen) {
+        const rect = trigger.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        root.classList.toggle("open-up", spaceBelow < 180 && rect.top > 180);
+        root.classList.add("is-open");
+        trigger.setAttribute("aria-expanded", "true");
+      } else {
+        root.classList.remove("is-open", "open-up");
+        trigger.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    selectEl.addEventListener("change", () => syncCustomSelect(selectEl));
+    customSelectRegistry.set(selectEl, { root, trigger, valueEl, menu });
+    syncCustomSelect(selectEl);
+  }
+
+  function initCustomSelects() {
+    for (const sel of document.querySelectorAll("select.custom-select-source")) {
+      enhanceCustomSelect(sel);
+    }
+    document.addEventListener("click", () => closeAllCustomSelects());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllCustomSelects();
+    });
+  }
+
+  function refreshRefMissingAlert() {
+    for (const el of document.querySelectorAll(".ref-slot.is-missing")) {
+      el.classList.remove("is-missing");
+    }
+  }
+
+  function showRefMissingAlert(missingSlots) {
+    refreshRefMissingAlert();
+    const names = missingSlots.map((slot) => "图" + slot.position + " " + slot.label).join("、");
+    for (const slot of missingSlots) {
+      const el = document.querySelector('.ref-slot[data-slot="' + (slot.position - 1) + '"]');
+      if (el) el.classList.add("is-missing");
+    }
+    $("refList").scrollIntoView({ block: "nearest" });
+    showToast("请先上传必填参考图（" + names + "）");
+  }
+
+  function isBuiltinSceneRef(ref) {
+    return Boolean(ref && (ref.isBuiltinScene || ref.isLibraryScene || String(ref.path || "").startsWith("builtin_scene:")));
+  }
+
+  function isBuiltinOutfitRef(ref) {
+    return Boolean(ref && (ref.isBuiltinOutfit || ref.isLibraryOutfit || String(ref.path || "").startsWith("builtin_outfit:")));
+  }
+
+  function builtinSceneRef(scene) {
+    const isLocal = scene.source === "local" && Boolean(scene.path);
+    return {
+      name: scene.name + (isLocal ? "" : ".png"),
+      path: isLocal ? scene.path : ("builtin_scene:" + scene.id),
+      url: scene.preview_url,
+      sceneId: scene.id,
+      sceneTag: scene.scene_tag || "",
+      timeSlot: scene.time_slot || "day",
+      purpose: scene.purpose || "daily",
+      isBuiltinScene: !isLocal,
+      isLibraryScene: isLocal,
+    };
+  }
+
+  function builtinOutfitRef(outfit) {
+    const isLocal = outfit.source === "local" && Boolean(outfit.path);
+    return {
+      name: outfit.name + (isLocal ? "" : ".png"),
+      path: isLocal ? outfit.path : ("builtin_outfit:" + outfit.id),
+      url: outfit.preview_url,
+      outfitId: outfit.id,
+      outfitDescription: outfit.name,
+      isBuiltinOutfit: !isLocal,
+      isLibraryOutfit: isLocal,
+    };
+  }
+
+  function libraryCharacterRef(item) {
+    return {
+      name: item.name,
+      path: item.path,
+      url: item.preview_url,
+      isLibraryCharacter: true,
+    };
+  }
+
+  function allSceneOptions() {
+    const locals = (state.library?.scenes || [])
+      .filter((s) => s.category !== "whitebox")
+      .map((s) => ({ ...s, source: "local" }));
+    if (locals.length) return locals;
+    return (state.builtinScenes || []).map((s) => ({ ...s, category: "builtin", source: "builtin" }));
+  }
+
+  function preferredDefaultScene() {
+    const locals = (state.library?.scenes || []).filter((s) => s.category !== "whitebox");
+    const dayPlate = locals.find((s) => s.category === "day");
+    if (dayPlate) return dayPlate;
+    if (locals.length) return locals[0];
+    return state.builtinScenes[0] || null;
+  }
+
+  function allOutfitOptions() {
+    const locals = (state.library?.outfits || []).map((o) => ({ ...o, source: "local" }));
+    const builtins = (state.builtinOutfits || []).map((o) => ({ ...o, source: "builtin" }));
+    return locals.length ? [...locals, ...builtins] : builtins;
+  }
+
+  function isSceneStage(recipeId = state.activeStarterId) {
+    return state.mode === "single" && (recipeId === "life_photo" || recipeId === "life_photo_pro");
+  }
+
+  function isOutfitStage(recipeId = state.activeStarterId) {
+    return state.mode === "single" && recipeId === "fullbody_transparent";
+  }
+
+  function renderCharacterLibrary() {
+    const box = $("characterLibraryBox");
+    const list = $("characterLibraryList");
+    const filterBar = $("characterFilterBar");
+    const chars = state.library?.characters || [];
+    const outfits = state.library?.outfits || [];
+    const hasAny = chars.length > 0 || outfits.length > 0;
+    const show = state.mode === "single" && hasAny && state.openLibraryDrawer === "character";
+    box.classList.toggle("hidden", !show);
+    if (!show) {
+      list.replaceChildren();
+      filterBar.replaceChildren();
+      return;
+    }
+    const tabs = [];
+    if (chars.length) tabs.push(["characters", `角色锚图 (${chars.length})`]);
+    if (outfits.length) tabs.push(["outfits", `穿搭全身图 (${outfits.length})`]);
+    if (!tabs.some(([id]) => id === state.characterFilter) && tabs.length) {
+      state.characterFilter = tabs[0][0];
+    }
+    filterBar.replaceChildren(...tabs.map(([id, label]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "library-filter-btn" + (state.characterFilter === id ? " active" : "");
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        state.characterFilter = id;
+        renderCharacterLibrary();
+      });
+      return btn;
+    }));
+    const items = state.characterFilter === "outfits" ? outfits : chars;
+    const currentPath = state.refs[0]?.path || "";
+    list.replaceChildren(...items.map((item) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "scene-chip outfit-chip" + (currentPath === item.path ? " active" : "");
+      btn.setAttribute("aria-pressed", String(currentPath === item.path));
+      const img = document.createElement("img");
+      img.src = item.preview_url;
+      img.alt = item.name;
+      img.loading = "lazy";
+      const label = document.createElement("span");
+      label.textContent = item.name;
+      btn.title = item.name;
+      btn.append(img, label);
+      btn.addEventListener("click", () => {
+        state.refs[0] = libraryCharacterRef(item);
+        state.openLibraryDrawer = null;
+        renderRefs();
+        showToast(`已将「${item.name}」设为图 1`);
+      });
+      return btn;
+    }));
+  }
+
+  function renderBuiltinScenes() {
+    const box = $("builtinScenesBox");
+    const list = $("builtinScenesList");
+    const filterBar = $("sceneFilterBar");
+    const show = isSceneStage() && state.openLibraryDrawer === "scene";
+    box.classList.toggle("hidden", !show);
+    if (!show) {
+      list.replaceChildren();
+      filterBar.replaceChildren();
+      return;
+    }
+    const all = allSceneOptions();
+    const counts = {
+      all: all.length,
+      day: all.filter((s) => s.category === "day").length,
+      evening: all.filter((s) => s.category === "evening").length,
+      late_night: all.filter((s) => s.category === "late_night").length,
+      try_on: all.filter((s) => s.category === "try_on").length,
+    };
+    const filterDefs = [
+      ["all", `全部 (${counts.all})`],
+      ...(counts.day ? [["day", `日间空镜 (${counts.day})`]] : []),
+      ...(counts.evening ? [["evening", `傍晚空镜 (${counts.evening})`]] : []),
+      ...(counts.late_night ? [["late_night", `深夜空镜 (${counts.late_night})`]] : []),
+      ...(counts.try_on ? [["try_on", `试衣镜 (${counts.try_on})`]] : []),
+    ];
+    if (!filterDefs.some(([id]) => id === state.sceneFilter)) state.sceneFilter = "all";
+    filterBar.replaceChildren(...(filterDefs.length > 1 ? filterDefs : []).map(([id, label]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "library-filter-btn" + (state.sceneFilter === id ? " active" : "");
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        state.sceneFilter = id;
+        renderBuiltinScenes();
+      });
+      return btn;
+    }));
+    const visible = all.filter((scene) => state.sceneFilter === "all" || scene.category === state.sceneFilter);
+    const currentPath = state.refs[1]?.path || "";
+    list.replaceChildren(...visible.map((scene) => {
+      const refPath = scene.source === "local" ? scene.path : ("builtin_scene:" + scene.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "scene-chip" + (currentPath === refPath ? " active" : "");
+      btn.dataset.sceneId = scene.id;
+      btn.setAttribute("aria-pressed", String(currentPath === refPath));
+      btn.title = scene.name;
+      const img = document.createElement("img");
+      img.src = scene.preview_url;
+      img.alt = scene.name;
+      img.loading = "lazy";
+      const label = document.createElement("span");
+      label.textContent = scene.name;
+      btn.append(img, label);
+      btn.addEventListener("click", () => {
+        state.refs[1] = builtinSceneRef(scene);
+        state.selectedSceneMeta = scene;
+        if (scene.scene_tag) $("sceneTagInput").value = scene.scene_tag;
+        state.openLibraryDrawer = null;
+        renderRefs();
+        if (scene.category === "late_night") {
+          showToast("已选深夜空镜，建议点下方「+ 深夜暖灯」保持光影一致");
+        } else if (scene.category === "try_on") {
+          showToast("已选试衣镜空镜，建议点下方「+ 对镜试穿新姿势」");
+        }
+      });
+      return btn;
+    }));
+  }
+
+  function renderBuiltinOutfits() {
+    const box = $("builtinOutfitsBox");
+    const list = $("builtinOutfitsList");
+    const show = isOutfitStage() && state.openLibraryDrawer === "outfit";
+    box.classList.toggle("hidden", !show);
+    $("outfitTextField").classList.toggle("hidden", !isOutfitStage());
+    if (!show) {
+      list.replaceChildren();
+      return;
+    }
+    const currentPath = state.refs[1]?.path || "";
+    const outfits = allOutfitOptions();
+    list.replaceChildren(...outfits.map((outfit) => {
+      const refPath = outfit.source === "local" ? outfit.path : ("builtin_outfit:" + outfit.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "scene-chip outfit-chip" + (currentPath === refPath ? " active" : "");
+      btn.dataset.outfitId = outfit.id;
+      btn.setAttribute("aria-pressed", String(currentPath === refPath));
+      btn.title = outfit.name;
+      const img = document.createElement("img");
+      img.src = outfit.preview_url;
+      img.alt = outfit.name;
+      img.loading = "lazy";
+      const label = document.createElement("span");
+      label.textContent = outfit.name;
+      btn.append(img, label);
+      btn.addEventListener("click", () => {
+        state.refs[1] = builtinOutfitRef(outfit);
+        if (!$("outfitTextInput").value.trim()) state.outfitTextEdited = false;
+        state.openLibraryDrawer = null;
+        renderRefs();
+      });
+      return btn;
+    }));
+  }
+
+  function usesPairedSlots() {
+    return isSceneStage() || isOutfitStage();
+  }
+
+  function renderRefSlot(index, label, required = false) {
+    const ref = state.refs[index];
+    const slot = document.createElement("div");
+    slot.className = "ref-slot" + (ref ? " ref-item" : "");
+    slot.dataset.slot = index;
+    const title = document.createElement("div");
+    title.className = "slot-label";
+    if (usesPairedSlots() || index) {
+      const number = document.createElement("span");
+      number.textContent = "图 " + (index + 1) + " ";
+      title.append(number);
+    }
+    const shortLabels = {
+      fullbody_transparent: ["正脸锚图", "参考穿搭（可选）"],
+      life_photo: ["透明立绘", "固定空镜"],
+      life_photo_pro: ["角色参考", "场景空镜"],
+    };
+    const shortLabel = usesPairedSlots() && shortLabels[state.activeStarterId]?.[index];
+    title.append(shortLabel || label);
+    title.title = label;
+    if (required && !ref) {
+      const marker = document.createElement("span");
+      marker.className = "required";
+      marker.textContent = " *";
+      marker.title = "必填";
+      title.append(marker);
+    }
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "slot-pick" + (ref ? " filled" : "");
+    pick.dataset.act = "pick";
+    pick.setAttribute("aria-label", (ref ? "替换" : "上传") + title.textContent);
+    pick.title = label;
+    if (ref) {
+      const image = document.createElement("img");
+      image.addEventListener("load", () => {
+        image.classList.toggle("landscape", image.naturalWidth > image.naturalHeight);
+      });
+      image.src = ref.url;
+      image.alt = ref.name;
+      pick.title = ref.name;
+      pick.append(image);
+    } else {
+      pick.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18a5 5 0 0 1-.5-10 7 7 0 0 1 13.2 1.6 4.3 4.3 0 0 1-.2 8.4M12 21V11m-4 4 4-4 4 4"/></svg>
+        <span><b>点击上传</b>或拖拽图片</span>
+        <small>支持 Ctrl + V 粘贴</small>`;
+    }
+    slot.append(pick, title);
+    if (state.mode === "single") {
+      const charCount = (state.library?.characters?.length || 0) + (state.library?.outfits?.length || 0);
+      if (index === 0 && charCount > 0) {
+        const libBtn = document.createElement("button");
+        libBtn.type = "button";
+        libBtn.className = "slot-lib-btn" + (state.openLibraryDrawer === "character" ? " active" : "");
+        libBtn.dataset.act = "toggle-lib";
+        libBtn.dataset.drawer = "character";
+        libBtn.setAttribute("aria-expanded", String(state.openLibraryDrawer === "character"));
+        libBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>从角色库选</span>`;
+        slot.append(libBtn);
+      } else if (index === 1 && isSceneStage() && allSceneOptions().length > 0) {
+        const count = allSceneOptions().length;
+        const libBtn = document.createElement("button");
+        libBtn.type = "button";
+        libBtn.className = "slot-lib-btn" + (state.openLibraryDrawer === "scene" ? " active" : "");
+        libBtn.dataset.act = "toggle-lib";
+        libBtn.dataset.drawer = "scene";
+        libBtn.setAttribute("aria-expanded", String(state.openLibraryDrawer === "scene"));
+        libBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 17l5-4 3 2 5-6 5 6"/></svg><span>从空镜库选 (${count})</span>`;
+        slot.append(libBtn);
+      } else if (index === 1 && isOutfitStage() && allOutfitOptions().length > 0) {
+        const count = allOutfitOptions().length;
+        const libBtn = document.createElement("button");
+        libBtn.type = "button";
+        libBtn.className = "slot-lib-btn" + (state.openLibraryDrawer === "outfit" ? " active" : "");
+        libBtn.dataset.act = "toggle-lib";
+        libBtn.dataset.drawer = "outfit";
+        libBtn.setAttribute("aria-expanded", String(state.openLibraryDrawer === "outfit"));
+        libBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l4 3 4-3 4 3-2 4-2-1v10H8V10l-2 1-2-4 4-3z"/></svg><span>从穿搭库选 (${count})</span>`;
+        slot.append(libBtn);
+      }
+    }
+    if (ref) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "slot-remove";
+      remove.dataset.act = "del";
+      remove.setAttribute("aria-label", "移除图" + (index + 1));
+      remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg>';
+      slot.append(remove);
+      if (index > 0 && !usesPairedSlots()) {
+        const up = document.createElement("button");
+        up.type = "button";
+        up.dataset.act = "up";
+        up.className = "text-btn";
+        up.textContent = "向前移";
+        slot.append(up);
+      }
+    }
+    return slot;
+  }
+
+  function renderRefs() {
+    const list = $("refList");
+    if (!state.outfitTextEdited) {
+      $("outfitTextInput").value = isOutfitStage() ? (state.refs[1]?.outfitDescription || "") : "";
+    }
+    const paired = usesPairedSlots();
+    const recipe = state.starterPresets.find((item) => item.id === state.activeStarterId);
+    list.replaceChildren();
+    if (paired) {
+      const pair = document.createElement("div");
+      pair.className = "slot-pair";
+      const swap = document.createElement("button");
+      swap.type = "button";
+      swap.className = "slot-swap";
+      swap.dataset.act = "swap";
+      swap.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg>';
+      swap.title = "互换图1与图2";
+      swap.setAttribute("aria-label", swap.title);
+      swap.disabled = !state.refs[0] && !state.refs[1];
+      pair.append(
+        renderRefSlot(0, recipe?.reference_slots?.[0]?.label || "角色立绘", recipe?.reference_slots?.[0]?.required ?? true),
+        swap,
+        renderRefSlot(1, recipe?.reference_slots?.[1]?.label || "2D 空镜", recipe?.reference_slots?.[1]?.required ?? true),
+      );
+      list.append(pair);
+    } else {
+      const required = state.mode === "single" ? recipe?.reference_slots?.[0] : null;
+      list.append(renderRefSlot(0, required?.label || "参考图", required?.required));
+    }
+    const firstExtra = paired ? 2 : 1;
+    const extras = document.createElement("div");
+    extras.className = "extra-slots";
+    for (let index = firstExtra; index < state.refs.length; index++) {
+      if (state.refs[index]) extras.append(renderRefSlot(index, "参考图"));
+    }
+    // The starter cards use only their documented inputs. Advanced/batch layouts
+    // still offer an explicit way to append and reorder additional references.
+    if (!recipe || state.mode === "batch") {
+      if (state.refs.length > 0) extras.append(renderRefSlot(state.refs.length, "添加参考图"));
+    }
+    if (extras.childElementCount) list.append(extras);
+    renderCharacterLibrary();
+    renderBuiltinScenes();
+    renderBuiltinOutfits();
+    refreshRefMissingAlert();
+    updateEstimate();
+  }
+
+  async function uploadFiles(fileList, slot = null) {
+    if (!fileList || !fileList.length) return;
+    const starter = state.mode === "single" && state.activeStarterId;
+    const paired = usesPairedSlots();
+    if (starter && fileList.length > (paired ? 2 : 1)) {
+      showToast(paired ? "当前配方最多使用两张参考图" : "当前配方只需上传一张角色图");
+      return;
+    }
+    const revision = state.refRevision;
+    const fd = new FormData();
+    fd.append("work_dir", $("workDirInput").value.trim());
+    for (const f of fileList) fd.append("files", f);
+    const resp = await fetch("/api/studio/refs/upload", { method: "POST", body: fd });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showToast(data.detail || "上传参考图失败");
+      return;
+    }
+    if (revision !== state.refRevision) return;
+    // A pair of files replaces both inputs, including the preselected scene.
+    // Paste into an empty slot first; never append an invisible third input.
+    if (starter && data.files.length === 2) {
+      state.refs = data.files;
+    } else if (starter) {
+      const target = slot ?? (paired && state.refs[0] ? 1 : 0);
+      state.refs[target] = data.files[0];
+    } else {
+      for (const [index, file] of data.files.entries()) {
+        if (index === 0 && slot !== null) state.refs[slot] = file;
+        else state.refs.push(file);
+      }
+    }
+    renderRefs();
+    showToast(`已添加 ${data.files.length} 张参考图`);
+  }
+
+  function pasteReferences(event) {
+    const clipboard = event.clipboardData;
+    const files = Array.from(clipboard?.items || [])
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (!files.length) return;
+    if (!$("tab-studio").classList.contains("active") ||
+        $("settingsModal").open || $("lightbox").open || $("promptDialog").open ||
+        !$("rerunModal").classList.contains("hidden") || !$("publishModal").classList.contains("hidden") ||
+        $("paymentDialog").open) return;
+    const editing = event.target.closest?.("input, textarea, [contenteditable]");
+    const hasText = Array.from(clipboard.types || []).includes("text/plain");
+    if (!editing || !hasText) event.preventDefault();
+    uploadFiles(files).catch(() => showToast("粘贴上传失败，请检查本地 Studio 服务"));
+  }
+
+  function renderStarterRecipes() {
+    const bar = $("starterRecipeBar");
+    bar.innerHTML = "";
+    let stepIndex = 0;
+    for (const recipe of state.starterPresets) {
+      stepIndex += 1;
+      const stepNum = String(stepIndex).padStart(2, "0");
+      const meta = STARTER_META[recipe.id] || { title: recipe.name, sub: recipe.size };
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "recipe-card";
+      btn.dataset.recipe = recipe.id;
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", "false");
+      const priceStr = formatPrice(recipe, "unit_price");
+      const etaStr = recipe.eta_min_sec && recipe.eta_max_sec
+        ? `${recipe.eta_min_sec}–${recipe.eta_max_sec} 秒`
+        : (recipe.eta_text || "");
+      btn.title = [modelLabel(recipe.model), meta.sub, recipe.size].filter(Boolean).join(" · ");
+      btn.innerHTML = `
+        <span class="recipe-icon" data-kind="${escapeHtml(recipe.id)}" aria-hidden="true">${recipeIcon(recipe.id)}</span>
+        <span class="recipe-title"><em class="recipe-step">${stepNum}</em>${escapeHtml(meta.title)}</span>
+        <span class="recipe-flag" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg></span>
+        <span class="recipe-meta">${priceStr} <i></i> ${escapeHtml(etaStr)}</span>
+      `;
+      btn.addEventListener("click", () => {
+        if (state.activeStarterId !== recipe.id) applyStarterRecipe(recipe.id);
+      });
+      bar.appendChild(btn);
+    }
+  }
+
+  function modelLabel(modelId) {
+    return state.models.get(modelId)?.label || modelId;
+  }
+
+  function formatPrice(quote, field = "total") {
+    const cny = quote[`${field}_cny`];
+    const usd = quote[`${field}_usd`] ?? 0;
+    if (![cny, usd].every(value => Number.isFinite(value) && value >= 0)) return "";
+    const amounts = [];
+    if (cny || (!usd && quote.currency !== "USD")) {
+      amounts.push("¥" + cny.toFixed(Number(cny.toFixed(2)) === cny ? 2 : 4));
+    }
+    if (usd || quote.currency === "USD") amounts.push("USD " + usd.toFixed(4));
+    return amounts.join(" + ");
+  }
+
+  function alignReferenceSlots() {
+    state.refRevision++;
+    const recipe = state.starterPresets.find((p) => p.id === state.activeStarterId);
+    if (!recipe || state.mode !== "single") return;
+    // Preserve slot indices even when only the second reference is filled.
+    state.refs = state.refs.slice(0, recipe.reference_slots.length).map((ref) => {
+      if (isBuiltinSceneRef(ref) && !isSceneStage()) return undefined;
+      if (isBuiltinOutfitRef(ref) && !isOutfitStage()) return undefined;
+      return ref;
+    });
+    if (isSceneStage() && !state.refs[1]) {
+      const defScene = preferredDefaultScene();
+      if (defScene) {
+        state.refs[1] = builtinSceneRef(defScene);
+        state.selectedSceneMeta = defScene;
+        if (defScene.scene_tag) $("sceneTagInput").value = defScene.scene_tag;
+      }
+    }
+  }
+
+  function applyStarterRecipe(recipeId) {
+    const recipe = state.starterPresets.find((p) => p.id === recipeId);
+    if (!recipe) return;
+    state.activeStarterId = recipeId;
+    alignReferenceSlots();
+    if (recipeId === "fullbody_transparent" && !state.refs[1] && allOutfitOptions().length > 0) {
+      state.openLibraryDrawer = "outfit";
+    } else if ((recipeId === "life_photo" || recipeId === "life_photo_pro") && !state.refs[1] && allSceneOptions().length > 0) {
+      state.openLibraryDrawer = "scene";
+    } else {
+      state.openLibraryDrawer = null;
+    }
+    for (const card of document.querySelectorAll(".recipe-card")) {
+      const active = card.dataset.recipe === recipeId;
+      card.classList.toggle("active", active);
+      card.setAttribute("aria-checked", String(active));
+    }
+    for (const chip of document.querySelectorAll(".preset-chip")) {
+      chip.classList.toggle("active", chip.dataset.preset === recipe.stage_id);
+    }
+    $("modelSelect").value = recipe.model;
+    $("sizeInput").value = recipe.size;
+    $("transparentCheck").checked = Boolean(recipe.transparent);
+    $("shotModeSelect").value = recipe.shot_mode || "standard";
+    const activeSceneTag = isSceneStage(recipeId) && isBuiltinSceneRef(state.refs[1])
+      ? (state.refs[1]?.sceneTag || state.selectedSceneMeta?.scene_tag || "")
+      : "";
+    $("sceneTagInput").value = activeSceneTag || recipe.scene_tag || "default";
+    syncCustomSelect($("modelSelect"));
+    syncCustomSelect($("shotModeSelect"));
+    $("styleAnchorCheck").checked = Boolean(recipe.use_builtin_style_anchor);
+    syncStyleAnchor(true);
+    renderPromptChips();
+    refreshShotId();
+    renderRefs();
+  }
+
+  function applyPreset(presetId) {
+    const starter = state.starterPresets.find((p) => p.stage_id === presetId);
+    if (starter) {
+      applyStarterRecipe(starter.id);
+      return;
+    }
+    const preset = (state.bootstrap?.presets || []).find((p) => p.id === presetId);
+    if (!preset) return;
+    state.activeStarterId = null;
+    state.refs = state.refs.filter((ref) => ref && !isBuiltinSceneRef(ref));
+    for (const card of document.querySelectorAll(".recipe-card")) {
+      card.classList.remove("active");
+      card.setAttribute("aria-checked", "false");
+    }
+    for (const chip of document.querySelectorAll(".preset-chip")) {
+      chip.classList.toggle("active", chip.dataset.preset === presetId);
+    }
+    $("presetDesc").textContent = preset.description || "";
+    $("modelSelect").value = preset.model;
+    $("sizeInput").value = preset.size;
+    $("transparentCheck").checked = Boolean(preset.transparent);
+    $("shotModeSelect").value = preset.shot_mode || "standard";
+    $("sceneTagInput").value = preset.scene_tag || "default";
+    syncCustomSelect($("modelSelect"));
+    syncCustomSelect($("shotModeSelect"));
+    $("promptInput").value = preset.prompt_template || "";
+    syncStyleAnchor();
+    refreshShotId();
+    renderRefs();
+  }
+
+  function syncStyleAnchor(resetPrompt = false) {
+    const recipe = state.starterPresets.find((p) => p.id === state.activeStarterId);
+    const available = state.mode === "single" && Boolean(recipe?.use_builtin_style_anchor);
+    $("styleAnchorField").classList.toggle("hidden", !available);
+    if (!recipe) {
+      updatePromptCounts();
+      return;
+    }
+    const useStyle = available && $("styleAnchorCheck").checked;
+    const prompt = $("promptInput");
+    const plain = recipe.prompt_without_style_anchor;
+    if (resetPrompt || prompt.value === plain || prompt.value === recipe.prompt_template) {
+      prompt.value = (useStyle ? recipe.prompt_template : plain) || "";
+      prompt.scrollTop = 0;
+    } else if (!useStyle && plain && recipe.prompt_template.startsWith(plain)) {
+      const styleNote = recipe.prompt_template.slice(plain.length);
+      if (styleNote) prompt.value = prompt.value.replace(styleNote, "").trimEnd();
+    }
+    updatePromptCounts();
+  }
+
+  function updatePromptCounts() {
+    $("promptCount").textContent = Array.from($("promptInput").value).length + " 字";
+    if ($("promptDialog").open) {
+      $("expandedCount").textContent = Array.from($("expandedPrompt").value).length + " 字";
+    }
+  }
+
+  function refreshShotId() {
+    $("shotIdInput").value = state.nextShotId;
+  }
+
+  function syncTransparentModel(modelId, checkboxId) {
+    const checkbox = $(checkboxId);
+    checkbox.disabled = !state.models.get($(modelId).value)?.supports_transparent;
+    if (checkbox.disabled) checkbox.checked = false;
+  }
+
+  function updateSubmitProtectionUI() {
+    const btn = $("runJobBtn");
+    const label = btn.querySelector("span");
+    const model = state.models.get($("modelSelect").value);
+    const isLongWait = $("transparentCheck").checked
+      ? (model?.long_wait_transparent ?? model?.supports_transparent) : model?.long_wait;
+    $("longWaitNotice").classList.toggle("hidden", !isLongWait);
+
+
+    const jobRunning = state.pollTimer !== null;
+    const inCooldown = Date.now() < state.cooldownUntil;
+    if (state.isSubmitting) {
+      btn.disabled = true;
+      label.textContent = "提交中…";
+    } else if (jobRunning) {
+      btn.disabled = true;
+      label.textContent = "生成中…";
+    } else if (inCooldown) {
+      btn.disabled = true;
+      label.textContent = "请稍候…";
+    } else {
+      btn.disabled = false;
+      label.textContent = "开始生成";
+    }
+  }
+
+  async function updateEstimate() {
+    syncTransparentModel("modelSelect", "transparentCheck");
+    const model = modelLabel($("modelSelect").value);
+    const size = ($("sizeInput").value.trim() || "1920x1080").replace(/[xX]/g, " × ");
+    if (state.starterPresets.length) {
+      $("presetDesc").textContent = state.mode === "batch" ? "批次 JSON" : [model, size].filter(Boolean).join(" · ");
+    }
+    const revision = ++state.estimateRevision;
+    $("estCostText").textContent = "待估价";
+    $("estWarnings").classList.add("hidden");
+    $("estEtaText").textContent = "";
+    updateSubmitProtectionUI();
+    let batchShots = [];
+    if (state.mode === "batch") {
+      try {
+        const parsed = JSON.parse($("batchJsonInput").value || "{}");
+        batchShots = studioBatchShots(parsed);
+      } catch {
+        $("estCostText").textContent = "JSON 格式待修正";
+        $("estEtaText").textContent = "";
+        updateSubmitProtectionUI();
+        return;
+      }
+    }
+    const payload = {
+      mode: state.mode,
+      provider: state.channel.provider, channel: state.channel.id,
+      model: $("modelSelect").value,
+      size: $("sizeInput").value.trim() || "1920x1080",
+      transparent: $("transparentCheck").checked,
+      ref_count: state.refs.filter(Boolean).length + Number(state.mode === "single" && !$("styleAnchorField").classList.contains("hidden") && $("styleAnchorCheck").checked),
+      batch_shots: batchShots,
+    };
+    if (state.mode === "batch") payload.work_dir = $("workDirInput").value.trim();
+    const data = await requestEstimate(payload).catch(() => ({ok: false, error: "无法获取估价，请检查 Studio 服务"}));
+    if (revision !== state.estimateRevision) return;
+    if (data.ok) {
+      $("estCostText").textContent = formatPrice(data) || "待估价";
+      $("estEtaText").textContent = data.eta_min_sec && data.eta_max_sec
+        ? `约 ${data.eta_min_sec}–${data.eta_max_sec} 秒`
+        : data.eta_text || "";
+    } else {
+      $("estCostText").textContent = "不可用";
+      $("estEtaText").textContent = data.error || "";
+    }
+    const warnEl = $("estWarnings");
+    const warns = data.warnings || [];
+    if (warns.length) {
+      warnEl.textContent = warns.join(" | ");
+      warnEl.classList.remove("hidden");
+    } else {
+      warnEl.textContent = "";
+      warnEl.classList.add("hidden");
+    }
+    updateSubmitProtectionUI();
+  }
+
+  async function requestEstimate(payload) {
+    const resp = await fetch("/api/studio/estimate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return resp.ok ? resp.json() : {ok: false};
+  }
+
+  async function confirmPaidJob(payload) {
+    const estimate = await requestEstimate(payload).catch(() => null);
+    if (!estimate) {
+      showToast("未能连接 Studio 估价服务，请检查服务是否运行");
+      return null;
+    }
+    const amount = formatPrice(estimate);
+    if (!estimate.ok || !estimate.plan_id || !amount) {
+      showToast(estimate.error || "暂时无法确认费用，请检查生成参数后再试");
+      return null;
+    }
+    if (!Array.isArray(estimate.breakdown) || !estimate.breakdown.length) {
+      showToast("Studio 未返回逐张费用明细，请重启新版服务并刷新页面。未提交生成。");
+      return null;
+    }
+    if (estimate.count === 0) {
+      showToast(`待生成 0 张，跳过 ${estimate.skipped} 张已有成品`);
+      return null;
+    }
+    const action = payload.mode === "rerun"
+      ? (payload.as_new_version ? "重跑并另存新版本" : "重跑并覆盖原图")
+      : (payload.mode === "batch" ? `待生成 ${estimate.count} 张，跳过 ${estimate.skipped} 张` : "开始生成");
+    const labels = {generate: "生成", skip: "跳过", new_version: "生成新版本", rerun: "重跑并替换", handoff: "导出制作单"};
+    const details = estimate.breakdown.map((shot) =>
+      `${labels[shot.action] || shot.action} · ${shot.output_rel_path}${shot.reason ? `（${shot.reason}）` : ""}`
+    );
+    const dialog = $("paymentDialog");
+    if (typeof dialog.showModal !== "function") {
+      return window.confirm(`${action}\n${details.join("\n")}\n提交将消耗生图 API 额度，预估扣费 ${amount}，确定提交？`) ? estimate : null;
+    }
+    $("paymentAction").textContent = action;
+    $("paymentAmount").textContent = amount;
+    const list = $("paymentShots");
+    list.replaceChildren(...details.map((detail) => {
+      const item = document.createElement("li");
+      item.textContent = detail;
+      return item;
+    }));
+    list.classList.toggle("hidden", !details.length);
+    dialog.returnValue = "cancel";
+    return new Promise((resolve) => {
+      dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm" ? estimate : null), {once: true});
+      dialog.showModal();
+    });
+  }
+
+  function studioBatchShots(parsed) {
+    const shots = Array.isArray(parsed) ? parsed : (parsed.shots || parsed.tasks || parsed.items || []);
+    return shots.map(shot => ({
+      ...shot,
+      channel: shot.channel ?? parsed.channel ?? state.channel.id,
+      provider: shot.provider ?? parsed.provider ?? state.channel.provider,
+    }));
+  }
+
+  function mediaVersion(item) {
+    return new URL(item.url || location.href, location.href).searchParams.get("t") || "";
+  }
+
+  function selectedItem() {
+    return state.galleryItems.find((item) => item.key === state.selectedItemPath);
+  }
+
+  function selectFilmFrame(index, focus = false) {
+    const item = state.galleryItems[index];
+    state.selectedItemPath = item?.key || "";
+    const frames = $("galleryGrid").children;
+    for (const [position, frame] of Array.from(frames).entries()) {
+      const active = index === position;
+      frame.setAttribute("aria-pressed", String(active));
+      frame.tabIndex = active ? 0 : -1;
+    }
+    $("prevFrame").disabled = index <= 0;
+    $("nextFrame").disabled = index < 0 || index >= frames.length - 1;
+    $("historyHint").textContent = item ? `${index + 1} / ${frames.length}` : "还没有生成记录";
+    const preview = item || sampleArtwork();
+    const filename = item?.output_rel_path?.split(/[/\\]/).pop();
+    const image = $("stageImage");
+    const hasImage = Boolean(preview.url);
+    $("sampleLabel").classList.toggle("hidden", Boolean(item));
+    $("imageName").textContent = filename || preview.shot_id;
+    $("imageName").title = preview.shot_id;
+    $("imageSize").textContent = "";
+    $("photoOrigin").textContent = !item ? "" : item.source_label || (item.model ? "工坊制作" : "本地照片");
+    $("stageZoomBtn").classList.toggle("hidden", !hasImage);
+    image.classList.toggle("hidden", !hasImage);
+    image.classList.toggle("night-sample", preview === NIGHT_SAMPLE);
+    image.classList.toggle("preview-checker", hasImage && preview.transparent === true);
+    image.classList.toggle("bg-dark", hasImage && preview.transparent !== true);
+    $("stageEmpty").classList.toggle("hidden", hasImage);
+    $("stageEmptyTitle").textContent = "暂无成片";
+    $("stageEmptyHint").textContent = "该镜头暂无可预览图片。";
+    const ambient = $("stageAmbient");
+    if (hasImage) {
+      image.src = preview.url;
+      image.alt = preview.shot_id;
+      if (ambient) {
+        ambient.style.backgroundImage = preview.transparent ? "none" : `url("${preview.url}")`;
+        ambient.classList.toggle("is-active", !preview.transparent);
+      }
+    } else {
+      image.removeAttribute("src");
+      if (ambient) {
+        ambient.style.backgroundImage = "none";
+        ambient.classList.remove("is-active");
+      }
+    }
+    if (item?.url) {
+      $("stageDownload").href = item.url;
+      $("stageDownload").download = filename || item.shot_id + ".png";
+    } else {
+      $("stageDownload").removeAttribute("href");
+    }
+    $("previewActions").classList.toggle("hidden", !item);
+    $("stageDownload").classList.toggle("hidden", !hasImage);
+    $("stagePromoteBtn").disabled = !hasImage || state.promotePending;
+    $("stagePromoteBtn").querySelector("span").textContent = "设为参考图";
+    const frame = frames[index];
+    if (!frame) return;
+    if (focus) frame.focus({preventScroll: true});
+    // Only scroll the strip, so arriving results never move the whole page.
+    const strip = $("galleryGrid");
+    const left = frame.offsetLeft - 5;
+    const right = frame.offsetLeft + frame.offsetWidth + 5;
+    if (left < strip.scrollLeft) strip.scrollLeft = left;
+    else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
+  }
+
+  async function loadGallery(selectLatest = false) {
+    const revision = ++state.galleryRevision;
+    const workDir = $("workDirInput").value.trim();
+    const grid = $("galleryGrid");
+    grid.setAttribute("aria-busy", "true");
+    try {
+      const resp = await fetch("/api/studio/gallery?work_dir=" + encodeURIComponent(workDir), {cache: "no-store"});
+      if (!resp.ok) throw new Error("gallery request failed");
+      const data = await resp.json();
+      if (revision !== state.galleryRevision || workDir !== $("workDirInput").value.trim()) return;
+      const priorSelection = state.galleryDirectory === data.work_dir ? state.selectedItemPath : "";
+      state.galleryDirectory = data.work_dir;
+      state.galleryWorkDir = data.work_dir || workDir;
+      state.galleryItems = (data.items || []).map((item, index) => ({
+        ...item, key: item.abs_path || "missing:" + index,
+      })).sort((left, right) => {
+        const a = mediaVersion(right);
+        const b = mediaVersion(left);
+        return a.length - b.length || a.localeCompare(b);
+      });
+      state.nextShotId = data.next_shot_id || "shot_01";
+      refreshShotId();
+      $("galleryCount").textContent = state.galleryItems.length;
+      grid.replaceChildren();
+      for (const [index, item] of state.galleryItems.entries()) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "film-frame";
+        button.dataset.index = index;
+        button.title = item.shot_id;
+        button.setAttribute("aria-label", item.shot_id + (item.url ? "" : "（无成片）"));
+        if (item.url) {
+          const image = document.createElement("img");
+          image.src = item.url;
+          image.alt = "";
+          image.loading = "lazy";
+          image.addEventListener("error", () => image.remove());
+          button.append(image);
+        }
+        const mark = document.createElement("span");
+        mark.className = "frame-check";
+        mark.setAttribute("aria-hidden", "true");
+        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>';
+        button.append(mark);
+        const caption = document.createElement("span");
+        caption.className = "film-frame-label";
+        caption.textContent = item.shot_id;
+        button.append(caption);
+        grid.append(button);
+      }
+      const prior = state.galleryItems.findIndex((item) => item.key === priorSelection);
+      selectFilmFrame(!selectLatest && prior >= 0 ? prior : state.galleryItems.length ? 0 : -1);
+    } catch {
+      if (revision !== state.galleryRevision) return;
+      if (!$("stageImage").getAttribute("src")) {
+        $("stageEmptyTitle").textContent = "画廊读取失败";
+        $("stageEmptyHint").textContent = "请检查输出目录后刷新。";
+      }
+      showToast("无法读取画廊，请检查输出目录后重试");
+    } finally {
+      if (revision === state.galleryRevision) grid.setAttribute("aria-busy", "false");
+    }
+  }
+
+  function openLightbox(item) {
+    const img = $("lbImg");
+    img.src = item.url;
+    img.alt = item.shot_id;
+    img.classList.toggle("night-sample", item === NIGHT_SAMPLE);
+    img.classList.toggle("preview-checker", item.transparent === true);
+    img.classList.toggle("bg-dark", item.transparent !== true);
+    $("lbTitle").textContent = item.shot_id;
+    img.classList.remove("actual-size");
+    $("lbScaleBtn").textContent = "原始尺寸";
+    $("lightbox").showModal();
+  }
+
+  async function promoteToRef(item, button) {
+    const absPath = item.abs_path;
+    if (!absPath) {
+      showToast("该卡片暂无可用图片路径");
+      return;
+    }
+    const showPromoted = () => {
+      const label = button.querySelector("span");
+      if (selectedItem()?.key !== item.key) return;
+      label.textContent = "已设为图1";
+      setTimeout(() => {
+        if (selectedItem()?.key === item.key) label.textContent = "设为参考图";
+      }, 1200);
+    };
+    if (state.refs[0]?.path === absPath) {
+      showPromoted();
+      return;
+    }
+    if (state.promotePending) return;
+    state.promotePending = true;
+    button.disabled = true;
+    try {
+      const resp = await fetch("/api/studio/refs/promote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: absPath }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        showToast(data.detail || "设置参考图失败");
+        return;
+      }
+      state.refRevision++;
+      const preservedScene = isSceneStage() && isBuiltinSceneRef(state.refs[1]) ? state.refs[1] : null;
+      state.refs = [data.file];
+      const recipe = item.preset_id || ({
+        portrait_anchor: "face_anchor",
+        fullbody_transparent: "fullbody_transparent",
+        desk: "life_photo",
+        life_draft: "life_photo",
+        sofa: "life_photo_pro",
+        life_pro: "life_photo_pro",
+      })[item.scene_tag];
+      const next = ({
+        face_anchor: "fullbody_transparent",
+        fullbody_transparent: "life_photo",
+        life_photo: "life_photo_pro",
+        life_photo_pro: "life_photo_pro",
+      })[recipe];
+      if (next) {
+        if (state.mode !== "single") document.querySelector('.mode-btn[data-mode="single"]').click();
+        if ((next === "life_photo" || next === "life_photo_pro") && preservedScene) {
+          state.refs[1] = preservedScene;
+        }
+        applyStarterRecipe(next);
+      }
+      renderRefs();
+      showPromoted();
+    } catch {
+      showToast("设置参考图失败，请检查 Studio 服务");
+    } finally {
+      state.promotePending = false;
+      button.disabled = !selectedItem()?.url;
+    }
+  }
+
+  function openRerunModal(item) {
+    const sourceChannel = item.channel || item.provider;
+    if ((sourceChannel && sourceChannel !== state.channel.id) ||
+        (item.provider && item.provider !== state.channel.provider) ||
+        (item.model && !state.models.has(item.model))) {
+      showToast("原渠道或模型未启用，无法重跑这张图片");
+      return;
+    }
+    state.rerunTarget = {item, workDir: state.galleryWorkDir};
+    $("rrShotLabel").textContent = item.output_rel_path || item.shot_id;
+    $("rrReferences").textContent = (item.ref_rel_paths || []).map((path, i) => `图${i + 1} · ${path}`).join("\n") || "无参考图";
+    $("rrModel").value = item.model || $("modelSelect").value;
+    $("rrSize").value = item.size && item.size !== "0x0" ? item.size : $("sizeInput").value;
+    $("rrTransparent").checked = Boolean(item.transparent);
+    $("rrNewVersion").checked = false;
+    $("rrPrompt").value = item.prompt || $("promptInput").value;
+    syncTransparentModel("rrModel", "rrTransparent");
+    syncCustomSelect($("rrModel"));
+    $("rerunModal").classList.remove("hidden");
+  }
+
+  function describeJobError(message, status) {
+    if (/SensitiveContentDetected|PolicyViolation|copyright/i.test(message)) {
+      return ["平台版权或内容安全审核未通过", [
+        "如为自有或获授权图片，检查边角水印或遮挡文字，优先使用无水印原图。",
+        "换用干净的原创参考图，或使用仓内公开画风锚图搭配获授权的身份图。",
+        "检查描述中是否含知名 IP 的专有名词，改用有权使用的原创角色描述。",
+      ]];
+    }
+    if (status === 401 || /\b401\b|Unauthorized|InvalidApiKey|Authentication|鉴权/i.test(message)) {
+      return ["API Key 无效或未开通所选模型", [`到「配置管理」检查 Key，并在${state.channel.label}确认模型调用权限。`]];
+    }
+    if (status === 429 || /\b429\b|RateLimit|Quota|InsufficientBalance|限流|配额|余额/i.test(message)) {
+      return ["请求过频或账户余额、配额不足", [`稍等再试，或在${state.channel.label}控制台核对余额和模型配额。`]];
+    }
+    return ["任务未完成", [message || "请查看原始任务日志，检查参数或本地服务。"]];
+  }
+
+  function renderJobError(message = "", status) {
+    $("jobError").classList.toggle("hidden", !message);
+    if (!message) return;
+    const [title, tips] = describeJobError(message, status);
+    $("jobErrorTitle").textContent = title;
+    const list = $("jobErrorTips");
+    list.replaceChildren(...tips.map((tip) => {
+      const li = document.createElement("li");
+      li.textContent = tip;
+      return li;
+    }));
+  }
+
+  function submissionState(name, value) {
+    try {
+      const key = "feiyu.studio." + name;
+      if (value === undefined) return JSON.parse(sessionStorage.getItem(key) || "null");
+      if (value === null) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Generation still works when the browser disables session storage.
+    }
+    return null;
+  }
+
+  async function startJob(payload) {
+    if (state.isConfirming || state.isSubmitting || state.pollTimer !== null || Date.now() < state.cooldownUntil) {
+      showToast("任务正在处理中，请勿重复点击");
+      return;
+    }
+    let pending = state.pendingSubmission || submissionState("pending");
+    if (!pending && payload.mode === "single") {
+      const missingSlots = getMissingRequiredSlots();
+      if (missingSlots.length > 0) {
+        showRefMissingAlert(missingSlots);
+        return;
+      }
+    }
+    if (!pending && payload.mode !== "batch" && !state.settings?.has_api_key) {
+      showToast("请先配置 API Key");
+      openSettingsModal(`未检测到${state.channel.label} API Key，请先保存 Key 再生成。`);
+      return;
+    }
+
+    try {
+      if (pending) {
+        showToast("正在核对上次未收到响应的提交");
+      } else {
+        state.isConfirming = true;
+        let estimate = null;
+        try {
+          estimate = await confirmPaidJob(payload);
+        } finally {
+          state.isConfirming = false;
+        }
+        if (!estimate) return;
+        const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        pending = {key, body: {...payload, plan_id: estimate.plan_id}};
+        state.pendingSubmission = pending;
+        submissionState("pending", pending);
+      }
+      state.isSubmitting = true;
+      updateSubmitProtectionUI();
+      state.cooldownUntil = Date.now() + 2000;
+      setTimeout(updateSubmitProtectionUI, 2050);
+      renderJobError();
+      $("jobLogDetails").open = false;
+      $("jobLogs").textContent = "";
+      $("jobProgress").textContent = "";
+      const resp = await fetch("/api/studio/jobs", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "Idempotency-Key": pending.key},
+        body: JSON.stringify(pending.body),
+      });
+      const data = await resp.json();
+      if (resp.status >= 500) throw new Error("任务提交结果未知");
+      if (data.ok && !data.job_id) throw new Error("任务编号缺失");
+      if (data.ok) submissionState("active", {id: data.job_id, workDir: pending.body.work_dir});
+      state.pendingSubmission = null;
+      submissionState("pending", null);
+      if (!resp.ok || !data.ok) {
+        const detail = typeof data.detail === "string" ? data.detail : "提交任务失败，请检查生成参数。";
+        showToast(detail);
+        $("jobCard").classList.remove("hidden");
+        $("jobCard").scrollIntoView({block: "nearest"});
+        $("jobStatusBadge").textContent = "提交失败";
+        $("jobStatusBadge").className = "badge badge-error";
+        renderJobError(detail, resp.status);
+        if (resp.status === 400 && detail.includes("API Key")) openSettingsModal(detail);
+        if (resp.status === 409) updateEstimate();
+        return;
+      }
+      if (pending.body.mode === "rerun") $("rerunModal").classList.add("hidden");
+      $("jobCard").classList.remove("hidden");
+      $("jobCard").scrollIntoView({block: "nearest"});
+      $("jobEtaNotice").textContent = data.eta_text || "";
+      pollJob(data.job_id, pending.body.work_dir);
+    } catch {
+      showToast(pending ? "未收到提交结果，再次点击会核对同一次提交" : "无法打开费用确认窗口，请刷新页面。未提交生成。");
+    } finally {
+      state.isSubmitting = false;
+      updateSubmitProtectionUI();
+    }
+  }
+
+  function pollJob(jobId, workDir) {
+    if (state.pollTimer !== null) clearInterval(state.pollTimer);
+    state.activeJobId = jobId;
+    $("jobCard").classList.remove("hidden");
+    let checking = false;
+    const tick = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const resp = await fetch(`/api/studio/jobs/${jobId}?work_dir=${encodeURIComponent(workDir)}`, {cache: "no-store"});
+        if (state.activeJobId !== jobId) return;
+        const data = await resp.json();
+        if (!data.ok && resp.status !== 404) throw new Error("查询暂不可用");
+        const job = data.job || {status: "error", error: "任务记录不存在，请核对画廊与账单。"};
+        $("jobTimer").textContent = `${Number(job.elapsed_seconds || 0).toFixed(1)}s`;
+        $("jobProgress").textContent = job.total ? `已处理 ${job.completed}/${job.total} 张` : "";
+        $("jobEtaNotice").textContent = job.eta_text || "";
+        const badge = $("jobStatusBadge");
+        badge.textContent = {queued: "排队中", running: "生成中", done: "已完成", error: "失败"}[job.status] || job.status;
+        badge.className = `badge badge-${job.status}`;
+        $("jobLogs").textContent = (job.logs || []).join("\n");
+        if (job.status === "done" || job.status === "error") {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+          state.activeJobId = null;
+          submissionState("active", null);
+          updateSubmitProtectionUI();
+          if (job.status === "error") renderJobError(job.error || "生成失败");
+          showToast(job.status === "done" ? "生成任务完成" : "生成失败，请查看提示");
+          loadGallery(job.status === "done");
+          if (state.mode === "batch") updateEstimate();
+        }
+      } catch {
+        if (state.activeJobId === jobId) $("jobEtaNotice").textContent = "连接暂不可用，正在重新查询";
+      } finally {
+        checking = false;
+      }
+    };
+    state.pollTimer = setInterval(tick, 800);
+    tick();
+    updateSubmitProtectionUI();
+  }
+
+  const REPLENISH_PRESET_MAP = {
+    conservative: { max_daily_count: 2, min_interval_minutes: 120, max_daily_cny: 1.0 },
+    standard: { max_daily_count: 5, min_interval_minutes: 60, max_daily_cny: 2.0 },
+    frequent: { max_daily_count: 10, min_interval_minutes: 30, max_daily_cny: 4.0 },
+  };
+
+  function markReplenishPresetActive(preset) {
+    for (const btn of document.querySelectorAll("#cfgReplenishPresets [data-rpreset]")) {
+      btn.classList.toggle("active", btn.dataset.rpreset === preset);
+    }
+    state.replenish.config.preset = preset;
+  }
+
+  function applyReplenishPresetUI(preset) {
+    markReplenishPresetActive(preset);
+    const values = REPLENISH_PRESET_MAP[preset];
+    if (values) {
+      $("cfgReplenishDailyCount").value = values.max_daily_count;
+      $("cfgReplenishInterval").value = values.min_interval_minutes;
+      $("cfgReplenishDailyCny").value = values.max_daily_cny;
+    }
+  }
+
+  function renderReplenishConfig() {
+    const rep = state.replenish || { has_api_key: false, config: {} };
+    const cfg = rep.config || {};
+    const hasKey = Boolean(state.settings?.has_api_key || rep.has_api_key);
+    const toggle = $("cfgReplenishEnabled");
+    const badge = $("configReplenishBadge");
+    const lockHint = $("cfgReplenishLockHint");
+    if (!toggle) return;
+    toggle.disabled = !hasKey;
+    toggle.checked = hasKey && Boolean(cfg.enabled);
+    if (lockHint) lockHint.textContent = hasKey ? "" : "（请先配置 API Key）";
+    if (badge) {
+      badge.textContent = !hasKey ? "需先配置 Key" : (toggle.checked ? "已开启" : "已关闭");
+      badge.className = "badge" + (toggle.checked ? " badge-done" : "");
+    }
+    $("cfgReplenishDailyCount").value = cfg.max_daily_count ?? 2;
+    $("cfgReplenishInterval").value = cfg.min_interval_minutes ?? 120;
+    $("cfgReplenishDailyCny").value = cfg.max_daily_cny ?? 1.0;
+    $("cfgReplenishModel").value = cfg.model || "doubao-seedream-5-5-261028";
+    syncCustomSelect($("cfgReplenishModel"));
+    markReplenishPresetActive(cfg.preset || "conservative");
+  }
+
+  async function saveReplenishConfig() {
+    const btn = $("saveReplenishConfigBtn");
+    const wantEnabled = $("cfgReplenishEnabled").checked;
+    const wasEnabled = Boolean(state.replenish?.config?.enabled);
+    if (wantEnabled && !wasEnabled) {
+      const ok = window.confirm(
+        "要开启后台自动拍日常照吗？\n\n开启后，当某个场景的照片都看过或还没有库存时，后台会自动使用你的火山方舟额度生成新照片，这会消耗你的 API 额度并产生费用。\n\n拍照在后台悄悄进行，不会让你等回复，拍得好才会收进相册，也不会上传你们的聊天记录。"
+      );
+      if (!ok) {
+        $("cfgReplenishEnabled").checked = false;
+        return;
+      }
+    }
+    btn.disabled = true;
+    try {
+      const payload = {
+        enabled: wantEnabled,
+        preset: state.replenish?.config?.preset || "custom",
+        max_daily_count: Number($("cfgReplenishDailyCount").value) || 2,
+        min_interval_minutes: Number($("cfgReplenishInterval").value) || 120,
+        max_daily_cny: Number($("cfgReplenishDailyCny").value) || 1.0,
+        model: $("cfgReplenishModel").value,
+        acknowledged_billing: wantEnabled,
+      };
+      const resp = await fetch("/api/studio/replenish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        showToast(data.detail || "保存拍照设置失败");
+        return;
+      }
+      state.replenish = data;
+      renderReplenishConfig();
+      showToast(data.config?.enabled ? "已开启自动拍照" : "已保存拍照设置（当前关闭）");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderLibraryConfig() {
+    const lib = state.library || { paths: {}, status: {}, characters: [], scenes: [], outfits: [] };
+    const paths = lib.paths || {};
+    const status = lib.status || {};
+    const map = [
+      ["characters_dir", "cfgCharactersDir", "stCharactersDir", "sumCharacters", "张"],
+      ["scenes_dir", "cfgScenesDir", "stScenesDir", "sumScenes", "张"],
+      ["outfits_dir", "cfgOutfitsDir", "stOutfitsDir", "sumOutfits", "套"],
+      ["target_assets_dir", "cfgTargetAssetsDir", "stTargetAssetsDir", "sumTarget", "项"],
+    ];
+    let readyCount = 0;
+    for (const [key, inputId, statusId, sumId, unit] of map) {
+      const input = $(inputId);
+      const stEl = $(statusId);
+      const sumEl = $(sumId);
+      if (input) input.value = paths[key] || "";
+      const info = status[key] || {};
+      if (sumEl) {
+        sumEl.textContent = info.configured && info.exists ? `${info.count || 0} ${unit}` : (info.configured ? "待检查" : "未配置");
+        sumEl.classList.toggle("is-ok", Boolean(info.configured && info.exists));
+      }
+      if (!stEl) continue;
+      if (!info.configured) {
+        stEl.textContent = "未配置";
+        stEl.className = "lib-status-line";
+      } else if (info.exists) {
+        readyCount++;
+        stEl.textContent = `已就绪 · ${info.count || 0} ${unit}`;
+        stEl.className = "lib-status-line is-ok";
+      } else {
+        stEl.textContent = "路径不存在";
+        stEl.className = "lib-status-line is-warn";
+      }
+    }
+    const drawer = $("libPathsDrawer");
+    if (drawer && readyCount === 0) drawer.open = true;
+    const badge = $("configLibBadge");
+    if (badge) {
+      const charCount = status.characters_dir?.count ?? (lib.characters?.length || 0);
+      const sceneCount = status.scenes_dir?.count ?? (lib.scenes?.length || 0);
+      const outfitCount = status.outfits_dir?.count ?? (lib.outfits?.length || 0);
+      const totalRefs = charCount + sceneCount + outfitCount;
+      if (readyCount > 0) {
+        badge.textContent = `已挂载 ${totalRefs} 项参考`;
+        badge.title = `角色 ${charCount} · 场景 ${sceneCount} · 穿搭 ${outfitCount}`;
+        badge.className = "badge badge-done";
+      } else {
+        badge.textContent = "未配置";
+        badge.title = "";
+        badge.className = "badge";
+      }
+    }
+  }
+
+  async function saveLibraryConfig() {
+    const btn = $("saveLibraryConfigBtn");
+    btn.disabled = true;
+    try {
+      const payload = {
+        characters_dir: $("cfgCharactersDir").value.trim(),
+        scenes_dir: $("cfgScenesDir").value.trim(),
+        outfits_dir: $("cfgOutfitsDir").value.trim(),
+        target_assets_dir: $("cfgTargetAssetsDir").value.trim(),
+      };
+      const resp = await fetch("/api/studio/library/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        showToast(data.detail || "保存本地素材库路径失败");
+        return;
+      }
+      state.library = data;
+      renderLibraryConfig();
+      if (isSceneStage() && state.refs[1]?.isBuiltinScene) {
+        const defScene = preferredDefaultScene();
+        if (defScene && defScene.source === "local") {
+          state.refs[1] = builtinSceneRef(defScene);
+        }
+      }
+      renderRefs();
+      showToast("本地素材库已更新");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderPromptChips() {
+    const box = $("promptQuickChips");
+    const hint = $("promptModeHint");
+    if (!box || !hint) return;
+    if (state.mode !== "single") {
+      box.classList.add("hidden");
+      hint.classList.add("hidden");
+      return;
+    }
+    const id = state.activeStarterId;
+    let chips = [];
+    let hintText = "";
+    if (id === "life_photo") {
+      chips = [
+        ["+ 锁定空镜透视", "严格保持图2的室内布局、透视机位与家具细节不变，保持2D赛璐璐平涂画风统一。"],
+        ["+ 日间自然光", "午后柔和窗光自然照亮角色与房间，光影方向一致。"],
+      ];
+      hintText = "提示：生活照打底使用 5.0 Flash 低价试机位，不适合最终精修；复杂坐卧交互、对镜试穿或最终入库成片请切至「生活照精修 (5.5 旗舰)」。";
+    } else if (id === "life_photo_pro") {
+      chips = [
+        ["+ 锁定空镜透视", "严格保持图2的室内布局、透视机位与家具细节不变，保持2D赛璐璐平涂画风统一。"],
+        ["+ 深夜暖灯", "深夜柔和暖黄台灯光照，窗外夜色，光影方向与室内暖灯一致。"],
+        ["+ 坐卧脱鞋穿袜", "坐卧在沙发或床上时脱掉鞋履只穿袜子，姿态放松自然。"],
+        ["+ 对镜试穿新姿势", "对镜试穿全身展示，采用自然有变化的新姿势与俏皮微笑表情，镜面反射与房间细节一致。"],
+      ];
+    }
+    box.classList.toggle("hidden", !chips.length);
+    box.replaceChildren(...chips.map(([label, snippet]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "prompt-chip";
+      btn.dataset.snippet = snippet;
+      btn.textContent = label;
+      return btn;
+    }));
+    hint.textContent = hintText;
+    hint.classList.toggle("hidden", !hintText);
+  }
+
+  async function loadStudioCharacters() {
+    try {
+      const resp = await fetch("/api/studio/characters");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.charactersState = data;
+      renderStudioCharacterBar();
+    } catch {
+      // Ignore when offline
+    }
+  }
+
+  function renderStudioCharacterBar() {
+    const sel = $("studioCharacterSelect");
+    const hint = $("studioCharacterHint");
+    const data = state.charactersState;
+    if (!sel || !data) return;
+    const rows = Array.isArray(data.characters) ? data.characters : [];
+    sel.innerHTML = "";
+    for (const row of rows) {
+      const opt = document.createElement("option");
+      opt.value = row.id;
+      opt.textContent = `${row.name || row.id}（${row.total_assets ?? 0}张）`;
+      if (row.id === data.active_character_id) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    const activeRow = rows.find((r) => r.id === data.active_character_id);
+    if (hint) {
+      hint.textContent = activeRow ? (activeRow.readiness_hint || "") : "";
+      hint.title = hint.textContent;
+    }
+  }
+
+  function syncPublishCharacterButtons() {
+    const target = $("pubTarget")?.value || "";
+    const isLife = target === "life_daily" || target === "life_try_on";
+    const cidInput = $("pubCharacterId");
+    const onlyBtn = $("pubSubmitOnlyBtn");
+    const mainBtn = $("pubSubmitBtn");
+    if (!cidInput || !onlyBtn || !mainBtn) return;
+    const activeCid = state.charactersState?.active_character_id || "dafeyu";
+    const entered = cidInput.value.trim().toLowerCase();
+    const isSwitchingToOther = isLife && Boolean(entered) && entered !== activeCid;
+    onlyBtn.classList.toggle("hidden", !isSwitchingToOther);
+    mainBtn.textContent = isSwitchingToOther ? "归入该角色并立即切换" : "确认加入素材库";
+  }
+
+  function openPublishModal(item) {
+    if (!item?.abs_path) {
+      showToast("当前成片缺少本地文件路径");
+      return;
+    }
+    state.publishTarget = item;
+    $("pubShotLabel").textContent = item.shot_id || item.output_rel_path || "";
+    $("pubPreviewImg").src = item.url || "";
+    $("pubPreviewName").textContent = item.output_rel_path || item.shot_id || "";
+    $("pubPreviewSize").textContent = item.width && item.height ? `${item.width} × ${item.height}` : (item.size || "");
+
+    const meta = state.selectedSceneMeta || {};
+    let defaultTarget = "life_daily";
+    if (item.preset_id === "face_anchor" || item.preset_id === "fullbody_transparent" || item.transparent) {
+      defaultTarget = "characters";
+    } else if (meta.category === "try_on" || item.scene_tag === "mirror") {
+      defaultTarget = "life_try_on";
+    }
+    $("pubTarget").value = defaultTarget;
+    $("pubAssetName").value = item.shot_id || "";
+    const timeSlot = ["evening", "late_night"].includes(meta.time_slot) ? meta.time_slot : "day";
+    $("pubRefTimeSlot").value = timeSlot;
+    $("pubTimeSlot").value = timeSlot;
+    $("pubRoom").value = "home";
+    $("pubSceneTag").value = defaultTarget === "life_try_on" ? "mirror" : (item.scene_tag && item.scene_tag !== "standalone" ? item.scene_tag : (meta.scene_tag || "sofa"));
+    if (state.refs[0]?.name) {
+      const m = state.refs[0].name.match(/^(\d{2}_[^\.\s]+)/);
+      if (m) $("pubOutfitName").value = m[1].replace(/^\d{2}_/, "");
+    }
+    $("pubActivity").value = "";
+    $("pubKeywords").value = "";
+    syncCustomSelect($("pubTarget"));
+    syncCustomSelect($("pubTimeSlot"));
+    syncCustomSelect($("pubRefTimeSlot"));
+    if ($("pubCharacterId")) {
+      $("pubCharacterId").value = state.charactersState?.active_character_id || "dafeyu";
+    }
+    if ($("pubCharacterName")) $("pubCharacterName").value = "";
+    syncPublishTargetFields();
+    syncPublishCharacterButtons();
+    $("publishModal").classList.remove("hidden");
+  }
+
+  function syncPublishTargetFields() {
+    const target = $("pubTarget").value;
+    const isLife = target === "life_daily" || target === "life_try_on";
+    $("pubLifeFields").classList.toggle("hidden", !isLife);
+    $("pubRefFields").classList.toggle("hidden", isLife);
+    $("pubRefSlotField").classList.toggle("hidden", target !== "scenes");
+    if (target === "life_try_on") {
+      $("pubSceneTag").value = "mirror";
+      $("pubTimeSlot").value = "day";
+      syncCustomSelect($("pubTimeSlot"));
+    }
+    const paths = state.library?.paths || {};
+    const hintMap = {
+      life_daily: paths.target_assets_dir ? `将写入：${paths.target_assets_dir} 并增量更新 manifest.json` : "尚未配置目标生活照素材库目录，请先到「配置管理」设置。",
+      life_try_on: paths.target_assets_dir ? `将写入：${paths.target_assets_dir}\\try_on 并增量更新 manifest.json` : "尚未配置目标生活照素材库目录，请先到「配置管理」设置。",
+      characters: paths.characters_dir ? `将复制到角色库：${paths.characters_dir}` : "尚未配置角色库目录，请先到「配置管理」设置。",
+      outfits: paths.outfits_dir ? `将复制到穿搭库：${paths.outfits_dir}` : "尚未配置穿搭库目录，请先到「配置管理」设置。",
+      scenes: paths.scenes_dir ? `将复制到 2D 空镜库：${paths.scenes_dir}` : "尚未配置 2D 空镜库目录，请先到「配置管理」设置。",
+    };
+    $("pubTargetHint").textContent = hintMap[target] || "";
+  }
+
+  async function submitPublish(activateCharacter = false) {
+    const item = state.publishTarget;
+    if (!item?.abs_path) return;
+    const btn = $("pubSubmitBtn");
+    const onlyBtn = $("pubSubmitOnlyBtn");
+    btn.disabled = true;
+    if (onlyBtn) onlyBtn.disabled = true;
+    try {
+      const target = $("pubTarget").value;
+      const isLife = target === "life_daily" || target === "life_try_on";
+      const keywords = $("pubKeywords").value
+        .split(/[,，、\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const cidVal = $("pubCharacterId") ? $("pubCharacterId").value.trim() : "";
+      const cnameVal = $("pubCharacterName") ? $("pubCharacterName").value.trim() : "";
+      const body = isLife
+        ? {
+            source_path: item.abs_path,
+            library_target: "life",
+            character_id: cidVal,
+            character_name: cnameVal,
+            activate_character: Boolean(activateCharacter),
+            mode: target === "life_try_on" ? "try_on" : "daily",
+            room: $("pubRoom").value.trim() || "home",
+            time_slot: $("pubTimeSlot").value,
+            outfit: $("pubOutfit").value.trim() || "12_home_casual",
+            outfit_name: $("pubOutfitName").value.trim(),
+            scene_tag: $("pubSceneTag").value.trim() || "sofa",
+            activity: $("pubActivity").value.trim(),
+            keywords,
+          }
+        : {
+            source_path: item.abs_path,
+            library_target: target,
+            asset_name: $("pubAssetName").value.trim(),
+            time_slot: $("pubRefTimeSlot").value,
+          };
+      const resp = await fetch("/api/studio/gallery/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        showToast(data.detail || "加入素材库失败");
+        return;
+      }
+      $("publishModal").classList.add("hidden");
+      if (isLife) {
+        const cidLabel = data.item?.character_id ? ` · 角色 ${data.item.character_id}` : "";
+        const switchedNote = activateCharacter ? "（已切换为当前生效角色）" : "";
+        showToast(`已正式纳入生活照素材库${cidLabel}${switchedNote}：${data.item?.rel_path || ""}（共 ${data.total_items} 项）`);
+        if (data.characters) {
+          state.charactersState = { active_character_id: data.active_character_id, characters: data.characters };
+          renderStudioCharacterBar();
+        }
+      } else {
+        showToast(`已正式纳入素材库：${data.rel_path || data.name || ""}`);
+      }
+      const libResp = await fetch("/api/studio/library");
+      if (libResp.ok) {
+        state.library = await libResp.json();
+        renderLibraryConfig();
+        renderRefs();
+      }
+    } finally {
+      btn.disabled = false;
+      if (onlyBtn) onlyBtn.disabled = false;
+    }
+  }
+
+  async function init() {
+    const [bootResp, presetsResp, settingsResp, scenesResp, outfitsResp] = await Promise.all([
+      fetch("/api/studio/bootstrap"),
+      fetch("/api/presets"),
+      fetch("/api/settings", { cache: "no-store" }),
+      fetch("/api/studio/scenes"),
+      fetch("/api/studio/outfits"),
+    ]);
+    const data = await bootResp.json();
+    const presetsData = await presetsResp.json();
+    const settingsData = await settingsResp.json();
+    const scenesData = await scenesResp.json();
+    const outfitsData = await outfitsResp.json();
+
+    state.bootstrap = data;
+    state.starterPresets = presetsData.presets || [];
+    // A running pre-upgrade backend may still serve the old bootstrap until restarted.
+    const provider = presetsData.default_provider;
+    state.channel = presetsData.channel || { id: provider, provider, label: "生图平台" };
+    const bound = new Set(state.starterPresets.map(recipe => recipe.model));
+    const catalog = presetsData.models || data.models || [];
+    state.models = new Map(catalog.filter(m => presetsData.channel || bound.has(m.id)).map(m => [m.id, m]));
+    $("providerSelect").replaceChildren(new Option(state.channel.label, state.channel.provider));
+    for (const el of document.querySelectorAll("[data-channel-label]")) el.textContent = state.channel.label;
+    state.builtinScenes = scenesData.scenes || presetsData.builtin_scenes || data.builtin_scenes || [];
+    state.builtinOutfits = outfitsData.outfits || presetsData.builtin_outfits || data.builtin_outfits || [];
+    state.library = data.library || presetsData.library || { paths: {}, status: {}, characters: [], scenes: [], outfits: [] };
+    state.replenish = data.replenish || state.replenish;
+
+    $("workDirInput").value = data.default_work_dir;
+    renderKeyStatus(settingsData);
+    renderLibraryConfig();
+    renderReplenishConfig();
+    renderTrafficLight(data.traffic_light || {});
+
+    const fillModels = (sel) => {
+      sel.innerHTML = "";
+      for (const m of state.models.values()) sel.add(new Option(m.label, m.id));
+      syncCustomSelect(sel);
+    };
+    fillModels($("modelSelect"));
+    fillModels($("rrModel"));
+    initCustomSelects();
+
+    renderStarterRecipes();
+    $("resetPromptBtn").hidden = !state.starterPresets.length;
+
+    // Bind events
+    for (const btn of document.querySelectorAll(".tab-btn")) {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    }
+
+
+    for (const id of ["keySettingsBtn", "openSettingsFromTabBtn"]) {
+      $(id).addEventListener("click", () => {
+        refreshSettings().catch(() => {});
+        openSettingsModal();
+      });
+    }
+    for (const btn of document.querySelectorAll("[data-provider-example]")) {
+      btn.addEventListener("click", () => openSettingsModal("", btn.dataset.providerExample));
+    }
+    $("providerExample").addEventListener("change", renderProviderExample);
+    $("builtinProviderBtn").addEventListener("click", () => showProviderPanel(false));
+    $("customProviderBtn").addEventListener("click", () => showProviderPanel(true));
+    for (const id of ["settingsCloseBtn", "settingsCancelBtn", "closePreviewBtn"]) {
+      $(id).addEventListener("click", closeSettingsModal);
+    }
+    $("settingsModal").addEventListener("close", resetKeyInput);
+    $("settingsModal").addEventListener("click", (e) => {
+      if (e.target !== e.currentTarget) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+        closeSettingsModal();
+      }
+    });
+    $("toggleKeyVisBtn").addEventListener("click", () => {
+      const inp = $("apiKeyInput");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      $("toggleKeyVisBtn").textContent = show ? "隐藏" : "显示";
+    });
+    $("saveKeyBtn").addEventListener("click", async () => {
+      const val = $("apiKeyInput").value.trim();
+      if (!val) {
+        const fb = $("settingsFeedback");
+        fb.textContent = "请输入 API Key。如需移除请点「清空本地 Key」。";
+        fb.className = "settings-feedback err";
+        fb.classList.remove("hidden");
+        return;
+      }
+      await submitSettingsKey(val);
+    });
+    $("clearKeyBtn").addEventListener("click", async () => {
+      await submitSettingsKey("");
+    });
+
+    $("promptInput").addEventListener("input", updatePromptCounts);
+    $("expandedPrompt").addEventListener("input", updatePromptCounts);
+    $("expandPromptBtn").addEventListener("click", () => {
+      const dialog = $("promptDialog");
+      dialog.returnValue = "cancel";
+      $("expandedPrompt").value = $("promptInput").value;
+      dialog.showModal();
+      updatePromptCounts();
+    });
+    $("promptDialog").addEventListener("close", () => {
+      if ($("promptDialog").returnValue === "apply") {
+        $("promptInput").value = $("expandedPrompt").value;
+        updatePromptCounts();
+      }
+    });
+    $("promptQuickChips").addEventListener("click", (event) => {
+      const chip = event.target.closest(".prompt-chip");
+      if (!chip) return;
+      const snippet = chip.dataset.snippet || "";
+      if (!snippet) return;
+      const input = $("promptInput");
+      if (!input.value.includes(snippet)) {
+        input.value = input.value.trim() ? `${input.value.trim()}\n${snippet}` : snippet;
+        updatePromptCounts();
+      }
+      input.focus();
+    });
+    $("saveLibraryConfigBtn").addEventListener("click", () => {
+      saveLibraryConfig().catch(() => showToast("保存本地素材库路径失败"));
+    });
+    $("cfgReplenishPresets").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-rpreset]");
+      if (!btn) return;
+      applyReplenishPresetUI(btn.dataset.rpreset);
+    });
+    for (const id of ["cfgReplenishDailyCount", "cfgReplenishInterval", "cfgReplenishDailyCny"]) {
+      $(id).addEventListener("input", () => markReplenishPresetActive("custom"));
+    }
+    $("saveReplenishConfigBtn").addEventListener("click", () => {
+      saveReplenishConfig().catch(() => showToast("保存拍照设置失败"));
+    });
+    $("resetPromptBtn").addEventListener("click", () => {
+      if (state.activeStarterId) syncStyleAnchor(true);
+      $("promptInput").focus();
+    });
+    $("toggleTrafficBtn").addEventListener("click", () => {
+      const hidden = $("trafficDrawer").classList.toggle("hidden");
+      $("toggleTrafficBtn").setAttribute("aria-expanded", String(!hidden));
+    });
+    $("refFileInput").addEventListener("change", (event) => {
+      const files = Array.from(event.target.files);
+      event.target.value = "";
+      uploadFiles(files, state.pickedRefSlot).catch(() => showToast("参考图上传失败"));
+    });
+    document.addEventListener("paste", pasteReferences);
+    $("outfitTextInput").addEventListener("input", () => {
+      state.outfitTextEdited = true;
+    });
+
+    const list = $("refList");
+    list.addEventListener("dragover", (event) => {
+      const slot = event.target.closest(".slot-pick");
+      if (!slot) return;
+      event.preventDefault();
+      slot.classList.add("dragover");
+    });
+    list.addEventListener("dragleave", (event) => {
+      const slot = event.target.closest(".slot-pick");
+      if (slot && !slot.contains(event.relatedTarget)) slot.classList.remove("dragover");
+    });
+    list.addEventListener("drop", (event) => {
+      const slot = event.target.closest(".slot-pick");
+      if (!slot) return;
+      event.preventDefault();
+      slot.classList.remove("dragover");
+      const index = Number(slot.closest("[data-slot]").dataset.slot);
+      uploadFiles(event.dataTransfer.files, index).catch(() => showToast("参考图上传失败"));
+    });
+    list.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-act]");
+      if (!button) return;
+      if (button.dataset.act === "swap") {
+        [state.refs[0], state.refs[1]] = [state.refs[1], state.refs[0]];
+        renderRefs();
+        return;
+      }
+      if (button.dataset.act === "toggle-lib") {
+        const target = button.dataset.drawer;
+        state.openLibraryDrawer = state.openLibraryDrawer === target ? null : target;
+        renderRefs();
+        return;
+      }
+      const index = Number(button.closest("[data-slot]").dataset.slot);
+      if (button.dataset.act === "pick") {
+        state.pickedRefSlot = index;
+        $("refFileInput").click();
+        return;
+      }
+      if (button.dataset.act === "up" && index > 0) {
+        [state.refs[index - 1], state.refs[index]] = [state.refs[index], state.refs[index - 1]];
+      } else if (button.dataset.act === "del") {
+        if (usesPairedSlots() && index < 2) state.refs[index] = undefined;
+        else state.refs.splice(index, 1);
+      }
+      renderRefs();
+    });
+
+    for (const btn of document.querySelectorAll(".mode-btn")) {
+      btn.addEventListener("click", () => {
+        state.mode = btn.dataset.mode;
+        for (const b of document.querySelectorAll(".mode-btn")) {
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-pressed", String(b === btn));
+        }
+        alignReferenceSlots();
+        $("singleModeFields").classList.toggle("hidden", state.mode !== "single");
+        $("singleAdvancedFields").classList.toggle("hidden", state.mode !== "single");
+        $("batchModeFields").classList.toggle("hidden", state.mode !== "batch");
+        syncStyleAnchor();
+        renderRefs();
+      });
+    }
+
+    for (const id of ["modelSelect", "sizeInput", "transparentCheck", "batchJsonInput"]) {
+      $(id).addEventListener("input", updateEstimate);
+      $(id).addEventListener("change", updateEstimate);
+    }
+    $("styleAnchorCheck").addEventListener("change", () => {
+      syncStyleAnchor();
+      updateEstimate();
+    });
+
+    $("batchFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      $("batchJsonInput").value = await file.text();
+      updateEstimate();
+    });
+
+    $("fillSampleBatchBtn").addEventListener("click", () => {
+      const samples = [
+        ["face_anchor", "shot_01_anchor", "Front portrait anchor in clean anime cel style"],
+        ["fullbody_transparent", "shot_02_full_rgba", "Full body standing pose with transparent background"],
+        ["life_photo", "shot_03_daily_desk", "Character sitting at desk in warm afternoon light"],
+      ];
+      const shots = samples.flatMap(([id, shot_id, prompt]) => {
+        const recipe = state.starterPresets.find(item => item.id === id);
+        if (!recipe) return [];
+        const {provider, model, size, transparent, shot_mode, scene_tag} = recipe;
+        return [{shot_id, provider, channel: state.channel.id, model, size, transparent, shot_mode, scene_tag, prompt}];
+      });
+      $("batchJsonInput").value = JSON.stringify({shots}, null, 2);
+      updateEstimate();
+    });
+
+    $("runJobBtn").addEventListener("click", () => {
+      let batchShots = [];
+      if (state.mode === "batch") {
+        try {
+          const parsed = JSON.parse($("batchJsonInput").value || "{}");
+          batchShots = studioBatchShots(parsed);
+        } catch {
+          showToast("批次 JSON 格式错误");
+          return;
+        }
+      }
+      const outfitText = isOutfitStage() ? $("outfitTextInput").value.trim() : "";
+      const basePrompt = $("promptInput").value;
+      const finalPrompt = outfitText ? `${basePrompt.trimEnd()}\n常服穿搭细节：${outfitText}。` : basePrompt;
+      startJob({
+        mode: state.mode,
+        work_dir: $("workDirInput").value.trim(),
+        provider: state.channel.provider, channel: state.channel.id,
+        model: $("modelSelect").value,
+        size: $("sizeInput").value.trim() || "1920x1080",
+        transparent: $("transparentCheck").checked,
+        preset_id: state.mode === "single" ? state.activeStarterId : null,
+        use_builtin_style_anchor: $("styleAnchorCheck").checked,
+        shot_id: $("shotIdInput").value.trim() || "shot_01",
+        shot_mode: $("shotModeSelect").value,
+        scene_tag: $("sceneTagInput").value.trim() || "default",
+        prompt: finalPrompt,
+        ref_images: state.refs.filter(Boolean).map((ref) => ref.path),
+        batch_shots: batchShots,
+      });
+    });
+
+    $("workDirInput").addEventListener("change", () => {
+      loadGallery();
+      if (state.mode === "batch") updateEstimate();
+    });
+    $("refreshGalleryBtn").addEventListener("click", () => loadGallery());
+    $("openOutputBtn").addEventListener("click", async () => {
+      const button = $("openOutputBtn");
+      button.disabled = true;
+      try {
+        const response = await fetch("/api/studio/output/open", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({work_dir: $("workDirInput").value.trim()}),
+        });
+        if (!response.ok) {
+          const data = await response.json();
+          showToast(typeof data.detail === "string" ? data.detail : "无法打开输出目录");
+          $("outputDrawer").open = true;
+          $("workDirInput").focus();
+        }
+      } catch {
+        showToast("无法打开输出目录，请检查 Studio 服务");
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $("outputDrawer")?.addEventListener("toggle", () => {
+      if ($("outputDrawer").open) {
+        $("outputDrawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+    $("historyBtn").addEventListener("click", () => {
+      const hidden = $("galleryGrid").classList.toggle("hidden");
+      $("historyBtn").setAttribute("aria-expanded", String(!hidden));
+    });
+    for (const [id, step] of [["prevFrame", -1], ["nextFrame", 1]]) {
+      $(id).addEventListener("click", () => {
+        const index = state.galleryItems.indexOf(selectedItem()) + step;
+        if (state.galleryItems[index]) selectFilmFrame(index);
+      });
+    }
+    $("galleryGrid").addEventListener("click", (event) => {
+      const frame = event.target.closest(".film-frame");
+      if (frame) selectFilmFrame(Number(frame.dataset.index), true);
+    });
+    $("galleryGrid").addEventListener("keydown", (event) => {
+      const frame = event.target.closest(".film-frame");
+      if (!frame || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const current = Number(frame.dataset.index);
+      const last = state.galleryItems.length - 1;
+      const next = {ArrowLeft: Math.max(0, current - 1), ArrowRight: Math.min(last, current + 1), Home: 0, End: last};
+      selectFilmFrame(next[event.key], true);
+    });
+    document.addEventListener("studio-theme-change", () => {
+      if (!$("sampleLabel").classList.contains("hidden")) selectFilmFrame(-1);
+    });
+    $("stageImage").addEventListener("load", (event) => {
+      if (!selectedItem()) return;
+      const {naturalWidth, naturalHeight} = event.target;
+      $("imageSize").textContent = naturalWidth + " × " + naturalHeight;
+    });
+    $("stageImage").addEventListener("error", () => {
+      if (!$("stageImage").getAttribute("src")) return;
+      $("stageImage").classList.add("hidden");
+      $("stageZoomBtn").classList.add("hidden");
+      $("stageEmpty").classList.remove("hidden");
+      $("stageEmptyTitle").textContent = "图片加载失败";
+      $("stageEmptyHint").textContent = "请刷新画廊重试。";
+    });
+    $("stageZoomBtn").addEventListener("click", () => {
+      const preview = selectedItem() || sampleArtwork();
+      if (preview.url) openLightbox(preview);
+    });
+    $("stageImage").addEventListener("click", () => $("stageZoomBtn").click());
+    document.querySelectorAll("[data-close-drawer]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.openLibraryDrawer = "";
+        renderRefs();
+      });
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && state.openLibraryDrawer) {
+        state.openLibraryDrawer = "";
+        renderRefs();
+      }
+    });
+    $("stagePromoteBtn").addEventListener("click", (event) => {
+      const item = selectedItem();
+      if (item?.url) promoteToRef(item, event.currentTarget);
+    });
+    $("stagePublishBtn").addEventListener("click", () => {
+      const item = selectedItem();
+      if (item) openPublishModal(item);
+    });
+    $("stageRerunBtn").addEventListener("click", () => {
+      const item = selectedItem();
+      if (item) openRerunModal(item);
+    });
+    $("pubCloseBtn").addEventListener("click", () => $("publishModal").classList.add("hidden"));
+    $("pubCancelBtn").addEventListener("click", () => $("publishModal").classList.add("hidden"));
+    $("publishModal").addEventListener("click", (e) => {
+      if (e.target === $("publishModal")) $("publishModal").classList.add("hidden");
+    });
+    $("pubTarget").addEventListener("change", () => {
+      syncPublishTargetFields();
+      syncPublishCharacterButtons();
+    });
+    if ($("pubCharacterId")) {
+      $("pubCharacterId").addEventListener("input", syncPublishCharacterButtons);
+    }
+    if ($("pubSubmitOnlyBtn")) {
+      $("pubSubmitOnlyBtn").addEventListener("click", () => {
+        submitPublish(false).catch(() => showToast("归档入库失败，请检查 Studio 服务"));
+      });
+    }
+    $("pubSubmitBtn").addEventListener("click", () => {
+      const activeCid = state.charactersState?.active_character_id || "dafeyu";
+      const entered = $("pubCharacterId") ? $("pubCharacterId").value.trim().toLowerCase() : "";
+      const shouldActivate = Boolean(entered) && entered !== activeCid;
+      submitPublish(shouldActivate).catch(() => showToast("归档入库失败，请检查 Studio 服务"));
+    });
+    if ($("studioCharacterSelect")) {
+      $("studioCharacterSelect").addEventListener("change", async (e) => {
+        const cid = e.target.value;
+        if (!cid) return;
+        try {
+          const resp = await fetch("/api/studio/characters/active", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ character_id: cid, set_active: true }),
+          });
+          const data = await resp.json();
+          if (resp.ok && data.ok) {
+            state.charactersState = data;
+            renderStudioCharacterBar();
+            showToast(`已切换当前生效角色：${cid}`);
+          } else {
+            showToast(data.detail || "切换角色失败");
+          }
+        } catch {
+          showToast("切换角色失败，请检查 Studio 服务");
+        }
+      });
+    }
+
+    $("rebuildArchiveBtn").addEventListener("click", async () => {
+      const resp = await fetch("/api/studio/gallery/rebuild", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ work_dir: $("workDirInput").value.trim() }),
+      });
+      const data = await resp.json();
+      showToast(`归档重建完成（${data.valid_count || 0}/${data.total || 0}）`);
+      loadGallery();
+    });
+
+    $("lbScaleBtn").addEventListener("click", () => {
+      const actual = $("lbImg").classList.toggle("actual-size");
+      $("lbScaleBtn").textContent = actual ? "适应窗口" : "原始尺寸";
+    });
+    $("lbCloseBtn").addEventListener("click", () => $("lightbox").close());
+    $("lightbox").addEventListener("click", (e) => {
+      if (e.target === $("lightbox")) $("lightbox").close();
+    });
+
+    $("rrCloseBtn").addEventListener("click", () => $("rerunModal").classList.add("hidden"));
+    $("rrModel").addEventListener("change", () => syncTransparentModel("rrModel", "rrTransparent"));
+    $("rrSubmitBtn").addEventListener("click", () => {
+      const target = state.rerunTarget;
+      if (!target) return;
+      const {item, workDir} = target;
+      startJob({
+        mode: "rerun",
+        work_dir: workDir,
+        rerun_output: item.output_rel_path,
+        provider: item.provider || state.channel.provider,
+        channel: item.channel || state.channel.id,
+        model: $("rrModel").value,
+        size: $("rrSize").value.trim() || "1920x1080",
+        transparent: $("rrTransparent").checked,
+        shot_id: item.shot_id,
+        shot_mode: item.shot_mode || "standard",
+        scene_tag: item.scene_tag || "default",
+        prompt: $("rrPrompt").value,
+        as_new_version: $("rrNewVersion").checked,
+      });
+    });
+
+    if (state.starterPresets.length) {
+      applyStarterRecipe(state.starterPresets[0].id);
+    } else {
+      applyPreset("stage_1");
+    }
+    const active = submissionState("active");
+    if (active) {
+      $("workDirInput").value = active.workDir;
+      pollJob(active.id, active.workDir);
+    } else {
+      const pending = submissionState("pending");
+      if (pending) {
+        $("workDirInput").value = pending.body.work_dir;
+        startJob(pending.body);
+      }
+    }
+    loadStudioCharacters();
+    loadGallery();
+  }
+
+  init();
+})();

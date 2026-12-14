@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Local IDE and agent workspace files
+/.idea/
+/.box-agent/
+/.codex-attachments/
+
+# Environment & Local Private Configs
+.env
+.env.*
+*.local.json
+*.local.yaml
+*.local.toml
+config.private.*
+/tools/studio_webui/.local_settings.json
+/tools/studio_webui/.local_settings.json.*.tmp
+
+# Large Media & 3D Source Assets (Physical Isolation)
+*.blend
+*.blend1
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.flac
+/assets/
+!assets-sample/
+
+# Runtime State & Logs
+life_state.json
+*.log
+logs/
+tmp/
+temp/
+.tmp-verify/
+
+# Go build artifacts
+/tokilife
+/tokilife.exe
+/adapters/dsh/bin/tokilife
+*.exe

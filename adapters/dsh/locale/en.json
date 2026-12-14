@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "TokiLife virtual life",
+    "description": "Brings a local TokiLife Core (http://127.0.0.1:7866 by default) into DSH sessions: before each turn it asks Core once for the current time slot, room, outfit and activity and injects that as context, then appends one life photo after the reply when Core says so. A photo is appended only when its directory is listed in allowedAssetRoots, because the image is validated and stored as a local absolute path; otherwise the turn keeps text context only. When Core is stopped the request times out and the session continues normally. Configure the Core URL, character, timeouts and media mode on the plugin row, and use Settings → TokiLife for connectivity and the photo on/off switch.",
+    "detail": "docs/DETAIL.en.md"
+  }
+}

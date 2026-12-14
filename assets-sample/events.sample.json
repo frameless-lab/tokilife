@@ -1,0 +1,38 @@
+{
+  "max_daily_events": 2,
+  "events": [
+    {
+      "event_tag": "guest_visit",
+      "display_name": "好友串门小聚",
+      "guests": ["friend_a"],
+      "allowed_rooms": ["home"],
+      "allowed_time_slots": ["day", "evening"],
+      "trigger_keywords": ["串门", "来玩", "friend_a"],
+      "probability": 0.15,
+      "ttl_minutes": 35,
+      "prompt_hint": "好友来家里客厅串门聊天，气氛轻松惬意。"
+    },
+    {
+      "event_tag": "desk_easter_egg",
+      "display_name": "桌面小彩蛋发现",
+      "guests": [],
+      "allowed_rooms": ["home"],
+      "allowed_time_slots": ["day", "evening"],
+      "trigger_keywords": ["彩蛋", "桌面摆件"],
+      "probability": 0.10,
+      "ttl_minutes": 35,
+      "prompt_hint": "注意到书桌或边柜上藏着的小摆件彩蛋。"
+    },
+    {
+      "event_tag": "late_night_snack",
+      "display_name": "深夜加餐小剧场",
+      "guests": [],
+      "allowed_rooms": ["home"],
+      "allowed_time_slots": ["late_night"],
+      "trigger_keywords": ["夜宵", "饿了"],
+      "probability": 0.12,
+      "ttl_minutes": 35,
+      "prompt_hint": "深夜台灯下，手里的零食袋暴露了正在偷吃的小动作。被问到时可以心虚地嘀咕一句「我就尝了一口嘛」，顺着话题自然接话。"
+    }
+  ]
+}

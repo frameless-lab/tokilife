@@ -1,0 +1,76 @@
+# 云端多生图底座配置模板（复制为 config/image_providers.yaml 后使用，切勿提交真实密钥）
+#
+# 安全兜底提醒（火山方舟新老用户必读）：
+#   - 首次开通模型前，建议先在火山方舟控制台开启「安心体验模式」，避免误触高额计费。
+#   - 已开通过模型的账号，建议直接在控制台「开通管理」页按张数设置模型用量上限兜底。
+#
+# proxy_mode 说明：
+#   - direct: 显式忽略系统/环境变量代理（HTTP_PROXY / HTTPS_PROXY / ALL_PROXY），
+#             推荐用于国内端点（火山方舟 / MiniMax），防止 Clash/全局代理导致 502 或 SSL 握手失败。
+#   - env:    遵循当前环境代理配置，适用于需要走代理访问的海外端点。
+
+default_provider: volcengine_seedream
+
+providers:
+  # 1. 火山方舟 Seedream（默认主推，支持多参考图 Data URI + 直连免代理 + 主动关闭 watermark）
+  # 2026-12 实测可用三主力型号（已剔除下线/停售型号）：
+  #   - doubao-seedream-5-0-flash-260915（默认联调/双人同框/2K 固定价主力）：
+  #       输出固定 ¥0.12/张，不按像素跳档；不支持多图透明底。
+  #   - doubao-seedream-5-0-pro-260628（日常批量生活照）：
+  #       <= 2.61M 第一档 ¥0.30/张，超 2.61M 像素跳升至 ¥0.60/张；不支持多图透明底。
+  #   - doubao-seedream-5-5-261028（旗舰角色卡与透明底立绘主力）：
+  #       标准 ¥0.23/张，开启透明底（transparent=true）¥0.30/张；
+  #       支持原生多图 RGBA 透明底（合法像素范围 [921600, 8294400]）。
+  volcengine_seedream:
+    base_url: "https://ark.cn-beijing.volces.com/api/v3/images/generations"
+    model: "doubao-seedream-5-0-flash-260915"
+    api_key_env: "ARK_API_KEY"
+    proxy_mode: "direct"
+    response_format: "b64_json"
+    watermark: false
+    unit_price_cny: 0.12
+    currency: "CNY"
+    timeout_seconds: 180
+
+  # 2. MiniMax 多参考图生图协议（国内直连）
+  # 参考单价：约 0.25 元 / 张（以 MiniMax 开放平台实时计费为准）
+  minimax_h3:
+    base_url: "https://api.minimax.chat/v1/image_generation"
+    model: "image-01"
+    api_key_env: "MINIMAX_API_KEY"
+    proxy_mode: "direct"
+    unit_price_cny: 0.25
+    currency: "CNY"
+    timeout_seconds: 180
+
+  # 3. OpenAI 图像生成（支持自定义 base_url 中转站与透明底）
+  # 仅允许现役模型（如 gpt-image-2.6-flare / gpt-image-2.5-flare），禁止使用已下线的 1.5 / 1-mini
+  # 参考单价：约 0.04 USD / 张
+  openai_gpt_image:
+    base_url: "https://api.openai.com/v1/images/generations"
+    model: "gpt-image-2.6-flare"
+    api_key_env: "OPENAI_API_KEY"
+    proxy_mode: "env"
+    unit_price_usd: 0.04
+    currency: "USD"
+    timeout_seconds: 120
+
+  # 4. 通用 OpenAI 兼容第三方聚合网关
+  # 参考单价：约 0.03 USD / 张（按网关实际单价填写）
+  openai_compatible:
+    base_url: "https://your-gateway.example.com/v1/images/generations"
+    model: "custom-image-model"
+    api_key_env: "IMAGE_API_KEY"
+    proxy_mode: "env"
+    unit_price_usd: 0.03
+    currency: "USD"
+    timeout_seconds: 120
+
+  # 5. 零 API 余额人工网页端交接模式（ChatGPT Plus / 网页端生图）
+  # 不发起任何外网计费请求，按批次导出 JSON + Markdown 制作清单
+  manual_handoff:
+    model: "web-ui-manual"
+    proxy_mode: "direct"
+    unit_price_cny: 0.0
+    unit_price_usd: 0.0
+    currency: "CNY"

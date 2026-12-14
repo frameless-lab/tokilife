@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="TokiLife 时眠猫">
+  <rect width="128" height="128" rx="28" fill="#0d1018"/>
+  <g transform="translate(0, 6)">
+    <g fill="none" stroke="#f7f8fc" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19 57a51 51 0 1 1 51 51C51 108 44 103 45 94S58 80 72 86"/>
+      <path d="M46 106C19 104-1 84 9 66Q8 56 11 48Q14 44 23 57Q31 54 40 58Q52 43 53 52Q55 61 52 69"/>
+      <path d="M16 79Q20 85 25 79M35 80Q39 86 44 80M54 39L71 53L93 36"/>
+    </g>
+    <circle cx="71" cy="53" r="4.7" fill="#ffbc5a"/>
+    <path d="M14 15Q15 23 23 24Q15 25 14 33Q13 25 5 24Q13 23 14 15Z" fill="#62baff" stroke="#62baff" stroke-linejoin="round" stroke-width="1.8"/>
+  </g>
+</svg>

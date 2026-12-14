@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "items": [
+    {
+      "id": "bedroom_day_casual_denim_desk_reading",
+      "rel_path": "bedroom/day/casual_denim/desk_reading.png",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "casual_denim",
+      "scene_tag": "desk",
+      "activity": "窗边书桌上摊着一本书，旁边放着咖啡。",
+      "tags": ["desk", "reading"]
+    },
+    {
+      "id": "sample_day_desk_bookmark",
+      "rel_path": "bedroom/day/casual_denim/desk_bookmark.png",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "casual_denim",
+      "scene_tag": "desk",
+      "activity": "窗边书桌上的书夹好了书签，咖啡杯移到了右侧。",
+      "tags": ["desk", "reading"]
+    },
+    {
+      "id": "sample_evening_balcony_sunset",
+      "rel_path": "home/evening/casual_denim/balcony_sunset.png",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "casual_denim",
+      "scene_tag": "balcony",
+      "activity": "阳台栏杆外，落日照着远处的山影。",
+      "tags": ["balcony", "sunset"]
+    },
+    {
+      "id": "bedroom_late_night_home_pajama_bedside_lamp",
+      "rel_path": "bedroom/late_night/home_pajama/bedside_lamp.gif",
+      "media_type": "gif",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "home_pajama",
+      "scene_tag": "bed",
+      "activity": "床头灯的暖光落在枕边，窗外能看见月亮。",
+      "tags": ["bed", "bedside_lamp"]
+    }
+  ],
+  "try_on_items": [
+    {
+      "id": "sample_try_on_sage_cardigan",
+      "rel_path": "try_on/sample_sage_cardigan/mirror.png",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "mode": "try_on",
+      "outfit": "sample_sage_cardigan",
+      "outfit_name": "鼠尾草绿开衫",
+      "outfit_type": "try_on_only",
+      "occasion": "casual",
+      "aliases": ["鼠尾草绿开衫", "绿开衫"],
+      "scene_tag": "mirror",
+      "activity": "镜前的试衣人台展示了一件鼠尾草绿开衫。",
+      "tags": ["mirror", "try_on"]
+    }
+  ]
+}

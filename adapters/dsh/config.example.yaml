@@ -1,0 +1,74 @@
+# Example configuration for @local/dsh-feiyu-virtual-life inside DSH.
+# Aligned with Feiyu Core HTTP API v1 (contract revision v1-r2).
+# Do NOT commit plaintext secrets; use DSH credential references such as `${credential:FEIYU_CORE_TOKEN}`,
+# or point `credentialsFile` at a local JSON file that holds coreBaseUrl / characterId / bearerToken / assetsRoot.
+
+# Which half of the plugin this row runs. Two rows share the package:
+#   host    — Host-scope row, mounted once: owns the browser-facing /api/tokilife/* routes
+#             that the Settings panel calls. It never touches agent turns.
+#   preset  — Preset-scoped row: injects life context into that preset's sessions only.
+#   both    — Legacy behaviour of one row doing both. Two `both` rows, or `both` next to
+#             another row of the same package, register the routes twice and evaluate a
+#             turn twice, so pin `host` on one row and `preset` on the other.
+role: 'preset'
+
+coreBaseUrl: 'http://127.0.0.1:7866'
+# Only the host row starts a local Go process. Each preset reuses the host.
+# autoStartCore: true
+# tokilifePath: 'C:/TokiLife/tokilife.exe'
+# coreConfigPath: 'C:/TokiLife/core_service.local.json'
+# settingsPath: 'C:/TokiLife/state/.local_settings.json'
+# workDir: 'C:/TokiLife/studio-out'
+# Core and Studio normally share a single process with two loopback ports.
+studioUrl: 'http://127.0.0.1:7865'
+authToken: '${credential:FEIYU_CORE_TOKEN}'
+characterId: 'active'
+# Optional expected owner_id for server-side identity assertion (omit if not needed).
+# ownerId: 'local'
+
+# Optional local credentials file; its assetsRoot fills allowedAssetRoots when that is empty.
+# credentialsFile: 'C:/TokiLife/credentials.local.json'
+
+# Tight timeouts ensure Core outages never block normal DSH chat.
+evaluateTimeoutMs: 1500
+deliveryTimeoutMs: 1500
+mediaProbeTimeoutMs: 1000
+
+# Media transport & chat history mode (Core API v1-r2):
+# - same_machine_local (Recommended for local DSH Desktop):
+#     Sends `include_verified_local_path: true` to Core, secondary-checks `verified_local_path`
+#     against `allowedAssetRoots` + image extensions, then prefers the persistent opaque Core URL.
+#     Never silently writes an expiring signed URL into persistent history if local path is invalid.
+# - host_file (DSH Go connected to Desktop):
+#     Same validation. Stores the absolute image path in chat history for the host to serve.
+#     The session workspace must have read access to the file. No public Core port is needed.
+# - remote_ephemeral_url:
+#     Sends `include_verified_local_path: false`, joins Core's relative signed `media_url` with
+#     `coreBaseUrl` origin, and probes via GET without Authorization header before append.
+#     Suitable for non-shared filesystem / temporary preview (default 120s TTL; 403 after expiry).
+mediaMode: 'same_machine_local'
+
+# Whether to allow sending images at all (maps directly to evaluate `allow_media`).
+allowMedia: true
+
+# In `remote_ephemeral_url` mode, verify signed `media_url` via GET (without Authorization header,
+# matching browser `<img referrerPolicy="no-referrer">`) before appending Markdown to session log.
+probeMediaUrlBeforeAppend: true
+
+# REQUIRED for same_machine_local and host_file — an empty list makes every photo fail validation
+# and be released instead of appended, so no image ever reaches the conversation.
+# Only regular image files (.png/.jpg/.jpeg/.webp/.gif) whose realpath resides strictly inside
+# these directories are accepted from Core's `verified_local_path`.
+allowedAssetRoots: []
+
+# Deterministic photo delivery mode:
+# - synthetic_step: append balanced (step/start -> assistant/message -> step/end) in agent/turn-stopping.
+# - tool_only: append only when the model calls `tokilife_render_scene` (falls back to text otherwise).
+# - prompt_hint_only: only inject text context in agent/pre-step without appending a second assistant message.
+appendMode: 'synthetic_step'
+
+# Whether to inject the life-state text context before each turn.
+# Set false when another life/companion plugin already owns persona and state
+# (for example dsh-dafeiyu-life): TokiLife then only supplies pictures on demand.
+#   injectContext: false + appendMode: 'tool_only'  -> pure visual layer
+injectContext: true

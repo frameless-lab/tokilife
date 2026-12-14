@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1018">
+  <title>TokiLife Studio · 生图工坊</title>
+  <link rel="icon" type="image/svg+xml" href="/static/tokilife.svg">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand-text">
+        <img src="/static/tokilife.svg" width="58" height="49" alt="">
+        <b>TokiLife <span>Studio</span> <em class="brand-cn">· 朝夕见</em></b>
+      </div>
+      <div class="char-switcher" id="studioCharBar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto;margin-right:12px;">
+        <label for="studioCharacterSelect" style="font-size:12px;opacity:.78;">当前角色</label>
+        <select id="studioCharacterSelect" aria-label="切换当前激活角色" style="padding:4px 8px;border-radius:8px;font-size:12.5px;"></select>
+        <span id="studioCharacterHint" class="muted" style="font-size:12px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+      </div>
+      <nav class="nav" aria-label="主导航">
+        <button class="tab-btn active" data-tab="studio" type="button" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4Q11 11 18 12.5Q11 14 9.5 21Q8 14 1 12.5Q8 11 9.5 4ZM19 2v6m-3-3h6m-3 12v4m-2-2h4"/></svg><span>生图工坊</span>
+        </button>
+        <button class="tab-btn" data-tab="config" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>配置管理</span>
+        </button>
+      </nav>
+      <div class="header-settings">
+        <button class="key-pill is-missing" id="keySettingsBtn" type="button" title="管理生图服务商" aria-label="管理生图服务商" aria-describedby="envStatus">
+          <i class="key-dot" aria-hidden="true"></i><span>生图服务<small id="envStatus">检查中</small></span>
+        </button>
+        <div class="seg" role="group" aria-label="界面主题">
+          <button class="theme-btn" type="button" data-theme-choice="light" aria-pressed="false" aria-label="晴空浅色" title="晴空浅色">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg><span class="theme-label">浅色</span>
+          </button>
+          <button class="theme-btn" type="button" data-theme-choice="dark" aria-pressed="false" aria-label="月夜画室" title="月夜画室">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 019.8 4 8.4 8.4 0 1020 14.2z"/></svg><span class="theme-label">深色</span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="main-content">
+      <section class="tab-panel active studio" id="tab-studio" aria-label="生图工坊">
+        <div class="control">
+          <div class="control-scroll">
+            <section class="control-block">
+              <div class="section-row"><h2>创作配方</h2></div>
+              <div class="recipes" id="starterRecipeBar" role="radiogroup" aria-label="创作配方"></div>
+            </section>
+            <section class="control-block">
+              <div class="section-row">
+                <h2>参考图片</h2>
+                <button class="text-btn" id="toggleTrafficBtn" type="button" aria-controls="trafficDrawer" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2q-1.2.7-1.2 2M12 16.6v.1"/></svg>选图指南</button>
+              </div>
+              <div class="traffic-drawer hidden" id="trafficDrawer">
+                <p>请使用无水印的原创或已授权图片。</p>
+                <div><strong>推荐</strong><ul id="tlGreen"></ul></div>
+                <div><strong>注意</strong><ul id="tlYellow"></ul></div>
+                <div><strong>避免</strong><ul id="tlRed"></ul></div>
+              </div>
+              <div class="reference-box">
+                <input id="refFileInput" type="file" accept=".png,.jpg,.jpeg,.webp,.gif" multiple hidden>
+                <div class="ref-list" id="refList"></div>
+                <div class="builtin-scenes hidden" id="characterLibraryBox">
+                  <div class="builtin-scenes-head">
+                    <span>选择角色 / 穿搭立绘作为图 1</span>
+                    <button class="drawer-close-btn" type="button" data-close-drawer aria-label="关闭素材选择器">×</button>
+                  </div>
+                  <div class="library-filters" id="characterFilterBar"></div>
+                  <div class="builtin-scenes-list" id="characterLibraryList"></div>
+                </div>
+                <div class="builtin-scenes hidden" id="builtinScenesBox">
+                  <div class="builtin-scenes-head">
+                    <span>选择 2D 空镜作为图 2</span>
+                    <button class="drawer-close-btn" type="button" data-close-drawer aria-label="关闭素材选择器">×</button>
+                  </div>
+                  <div class="library-filters" id="sceneFilterBar"></div>
+                  <div class="builtin-scenes-list" id="builtinScenesList"></div>
+                </div>
+                <div class="builtin-scenes hidden" id="builtinOutfitsBox">
+                  <div class="builtin-scenes-head">
+                    <span>选择穿搭参考作为图 2（可选）</span>
+                    <button class="drawer-close-btn" type="button" data-close-drawer aria-label="关闭素材选择器">×</button>
+                  </div>
+                  <div class="builtin-scenes-list" id="builtinOutfitsList"></div>
+                </div>
+              </div>
+              <div class="field outfit-text-field hidden" id="outfitTextField">
+                <label for="outfitTextInput">补充穿搭描述（可选）</label>
+                <input id="outfitTextInput" type="text" placeholder="例如：米白粗线麻花针织开衫配白色内搭、深灰抽绳阔腿长裤">
+              </div>
+              <label class="toggle-label style-option hidden" id="styleAnchorField"><input id="styleAnchorCheck" type="checkbox" checked><span>使用内置画风锚图 <small>统一平涂风格</small></span></label>
+            </section>
+            <section class="control-block">
+              <div id="singleModeFields">
+                <div class="section-row">
+                  <h2><label for="promptInput">画面描述</label></h2>
+                  <button class="text-btn" id="resetPromptBtn" type="button" title="恢复当前配方的默认描述"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg>恢复默认</button>
+                </div>
+                <div class="prompt-box">
+                  <textarea id="promptInput" rows="4" placeholder="描述动作、光线与画面细节"></textarea>
+                  <div class="prompt-footer">
+                    <span id="promptCount"></span>
+                    <button class="tool" id="expandPromptBtn" type="button" title="展开编辑" aria-label="展开编辑画面描述"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+                  </div>
+                </div>
+                <div class="prompt-chips hidden" id="promptQuickChips" aria-label="一致性快捷约束"></div>
+                <p class="prompt-mode-hint hidden" id="promptModeHint"></p>
+              </div>
+              <div id="batchModeFields" class="hidden">
+                <h2><label for="batchJsonInput">批次内容</label></h2>
+                <div class="batch-toolbar">
+                  <label class="btn ghost sm">
+                    导入 JSON<input id="batchFileInput" type="file" accept=".json" hidden>
+                  </label>
+                  <button class="btn ghost sm" id="fillSampleBatchBtn" type="button">填入示例</button>
+                </div>
+                <div class="field">
+                  <textarea id="batchJsonInput" rows="8" placeholder='{"shots": [{"shot_id": "shot_01", "prompt": "..."}]}'></textarea>
+                </div>
+              </div>
+
+              <details class="advanced-drawer" id="advancedParams">
+                <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>进阶参数<span class="hint" id="presetDesc"></span></summary>
+                <div class="advanced-body">
+                  <div class="switch" aria-label="生成模式">
+                    <button class="mode-btn active" type="button" data-mode="single" aria-pressed="true">单图</button>
+                    <button class="mode-btn" type="button" data-mode="batch" aria-pressed="false">批次 JSON</button>
+                  </div>
+                  <div class="form-grid single-col">
+                    <div class="field">
+                      <button type="button" class="provider-link" data-provider-example="openai" aria-haspopup="dialog">第三方 API 预览</button>
+                      <label for="providerSelect">当前服务商</label>
+                      <select id="providerSelect" class="custom-select-source" disabled></select>
+                    </div>
+                    <div class="field">
+                      <label for="modelSelect">模型</label><select id="modelSelect" class="custom-select-source"></select>
+                    </div>
+                    <div class="field">
+                      <label for="sizeInput">分辨率</label>
+                      <input id="sizeInput" type="text" value="1920x1080" placeholder="例如 1920x1080">
+                    </div>
+                    <div class="field checkbox-field">
+                      <label class="toggle-label"><input id="transparentCheck" type="checkbox">透明底 PNG</label>
+                    </div>
+                  </div>
+                  <div class="form-grid single-col" id="singleAdvancedFields">
+                    <div class="field">
+                      <label for="shotIdInput">镜头编号 (shot_id)</label><input id="shotIdInput" type="text" value="shot_01">
+                    </div>
+                    <div class="field">
+                      <label for="shotModeSelect">构图模式</label>
+                      <select id="shotModeSelect" class="custom-select-source">
+                        <option value="standard">自由构图（默认）</option>
+                        <option value="fixed_plate">固定机位（锁定空镜）</option>
+                        <option value="same_room_reangle">同房间换机位</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="sceneTagInput">场景标签</label><input id="sceneTagInput" type="text" value="desk">
+                    </div>
+                  </div>
+                </div>
+              </details>
+              <details class="output-drawer" id="outputDrawer">
+                <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V5h7l3 3h8v12z"/></svg>输出与归档</summary>
+                <div class="field"><label for="workDirInput">输出目录</label><input id="workDirInput" type="text" placeholder="本地输出目录"></div>
+                <button class="btn ghost sm" id="rebuildArchiveBtn" type="button">重建归档</button>
+              </details>
+            </section>
+            <section class="card job-card hidden" id="jobCard" aria-label="生成进度">
+              <div class="hd">
+                <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
+                <div class="hd-text"><h2>生成进度</h2><p>提交后可在此查看耗时与日志</p></div>
+                <div class="hd-tools"><span class="badge" id="jobStatusBadge" role="status">等待</span></div>
+              </div>
+              <div class="bd">
+                <div class="job-meta">
+                  <span>已耗时 <strong id="jobTimer">0.0s</strong></span><span id="jobProgress"></span><span id="jobEtaNotice"></span>
+                </div>
+                <div class="job-error hidden" id="jobError" role="alert"><strong id="jobErrorTitle"></strong><ul id="jobErrorTips"></ul></div>
+                <details id="jobLogDetails">
+                  <summary>任务日志</summary><pre class="job-logs" id="jobLogs"></pre>
+                </details>
+              </div>
+            </section>
+          </div>
+          <footer class="dock">
+            <div class="est" aria-live="polite">
+              <div class="est-line">
+                <span>预估费用 <strong id="estCostText">待估价</strong></span>
+                <span class="eta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6.5V12l4 2"/></svg><span id="estEtaText"></span></span>
+              </div>
+              <div class="hint hidden" id="longWaitNotice">较长任务生成期间请勿重复提交。</div>
+              <div class="hint hidden" id="estWarnings" role="status"></div>
+            </div>
+            <button class="cta" id="runJobBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4Q11 11 18 12.5Q11 14 9.5 21Q8 14 1 12.5Q8 11 9.5 4ZM19 2v6m-3-3h6m-3 12v4m-2-2h4"/></svg><span>开始生成</span></button>
+          </footer>
+        </div>
+        <section class="canvas" aria-label="成片预览">
+          <div class="canvas-head">
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="m4 18 4-4 3 2 5-6 5 6"/></svg>成片预览</h2>
+            <div class="tools">
+              <button class="tool" id="openOutputBtn" type="button" title="打开输出目录" aria-label="打开输出目录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v1M3 20h16l3-10H7L3 20Z"/></svg><span>输出目录</span></button>
+              <button class="tool" id="refreshGalleryBtn" type="button" title="刷新画廊" aria-label="刷新画廊"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M3 14l3 4a8.5 8.5 0 0 0 14-3"/></svg><span>刷新画廊</span></button>
+            </div>
+          </div>
+          <div class="preview-stage">
+            <div class="stage-ambient" id="stageAmbient" aria-hidden="true"></div>
+            <img id="stageImage" class="hidden" alt="">
+            <div class="empty-state" id="stageEmpty" role="status">
+              <strong id="stageEmptyTitle">正在读取画廊…</strong><p id="stageEmptyHint"></p>
+            </div>
+          </div>
+          <div class="preview-bar">
+            <div class="image-meta">
+              <span id="sampleLabel" class="hidden">示例作品</span>
+              <strong id="imageName"></strong>
+              <span id="photoOrigin" class="badge"></span>
+              <span id="imageSize"></span>
+            </div>
+            <div class="preview-actions hidden" id="previewActions" role="group" aria-label="成片操作">
+              <button class="btn" id="stagePromoteBtn" type="button" title="设为图 1，按配方推进到下一阶段"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15V5h12m-12 10v5h17v-8m-3-7h6m-3-3v6M4 17l5-5 4 4 2-2"/></svg><span>设为参考图</span></button>
+              <button class="btn" id="stagePublishBtn" type="button" title="将当前出图正式纳入本地素材库" aria-label="加入素材库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12"/></svg><span>加入素材库</span></button>
+              <button class="tool" id="stageRerunBtn" type="button" title="重跑" aria-label="重跑"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg><span>重跑</span></button>
+              <a class="tool" id="stageDownload" download aria-label="下载成片" title="下载成片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></svg><span>下载</span></a>
+            </div>
+            <button class="tool hidden" id="stageZoomBtn" type="button" aria-label="放大图片" title="放大图片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg><span>放大</span></button>
+          </div>
+          <section class="history" id="historyPanel" aria-labelledby="historyTitle">
+            <div class="section-row">
+              <h2 id="historyTitle">
+                <button type="button" id="historyBtn" aria-controls="galleryGrid" aria-expanded="true" title="展开或收起生成历史">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>生成历史 <span id="galleryCount"></span>
+                </button>
+              </h2>
+              <div class="pager">
+                <span id="historyHint" aria-live="polite"></span>
+                <button class="tool" type="button" id="prevFrame" aria-label="上一张" title="上一张" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+                <button class="tool" type="button" id="nextFrame" aria-label="下一张" title="下一张" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+              </div>
+            </div>
+            <div class="gallery-grid" id="galleryGrid" role="group" aria-label="用左右方向键切换成片" aria-busy="true"></div>
+          </section>
+        </section>
+      </section>
+      <section class="tab-panel" id="tab-config">
+        <div class="page-head">
+          <h1>配置管理</h1>
+          <p>管理生图服务、自动拍照与本地素材。设置仅保存在本机。</p>
+        </div>
+        <div class="config-grid">
+          <div class="card config-panel provider-card">
+            <div class="hd">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+              <div class="hd-text"><h2>生图服务商</h2><p>V1 可使用内置服务，第三方 API 仅供预览。</p></div>
+            </div>
+            <div class="bd">
+              <div class="provider-entry">
+                <div class="provider-info">
+                  <div class="provider-name">
+                    <strong data-channel-label>生图平台</strong><span class="provider-tag">内置</span>
+                  </div>
+                  <span id="configKeyBadge" class="badge">检查中…</span>
+                  <span class="muted" id="configKeyDetail"></span>
+                </div>
+                <button class="btn sm" id="openSettingsFromTabBtn" type="button" aria-haspopup="dialog">编辑</button>
+              </div>
+              <div class="provider-examples" role="group" aria-label="第三方 API 接入示例">
+                <button type="button" data-provider-example="openai" aria-haspopup="dialog">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>
+                  OpenAI 兼容 <span>查看示例</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+                <button type="button" data-provider-example="gemini" aria-haspopup="dialog">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/></svg>
+                  Gemini <span>查看示例</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+              </div>
+              <button class="add-provider" id="previewProviderBtn" data-provider-example="custom" type="button" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+                添加第三方服务商 <span class="provider-tag">预览</span>
+              </button>
+              <p class="hint">分享已有照片无需 API Key。云端生图和自动拍照可能产生费用，实际费用以服务商账单为准。</p>
+              <p class="hint provider-note">DSH 用户也可在「朝夕见」设置中通过 dsh-image-gen 手动拍照。</p>
+            </div>
+          </div>
+          <div class="card config-panel config-replenish-panel">
+            <div class="hd">
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v3m0 12v3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M3 12h3m12 0h3M4.9 19.1l2.1-2.1m10-10 2.1-2.1"/></svg></span>
+              <div class="hd-text"><h2>自动记录新日常</h2><p>缺少合适的照片时，TA 会在后台拍摄，留到下次聊天时分享。</p></div>
+              <div class="hd-tools"><span class="badge" id="configReplenishBadge">已关闭</span></div>
+            </div>
+            <div class="bd">
+              <label class="toggle-label replenish-master-toggle">
+                <input id="cfgReplenishEnabled" type="checkbox">
+                <span>开启后台自动拍日常照 <small id="cfgReplenishLockHint"></small></span>
+              </label>
+              <p class="billing-warning">自动拍照使用内置服务，可能产生费用。每 30 分钟最多申请 2 张，达到限制后仅使用已有照片。实际费用以服务商账单为准。</p>
+              <div class="library-filters" id="cfgReplenishPresets" role="group" aria-label="拍照频率预设">
+                <button class="library-filter-btn" type="button" data-rpreset="conservative">偶尔拍拍 · 2张/天</button>
+                <button class="library-filter-btn" type="button" data-rpreset="standard">日常记录 · 5张/天</button>
+                <button class="library-filter-btn" type="button" data-rpreset="frequent">爱分享 · 10张/天</button>
+                <button class="library-filter-btn" type="button" data-rpreset="custom">自定义</button>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label for="cfgReplenishDailyCount">每天最多拍几张</label><input id="cfgReplenishDailyCount" type="number" min="1" max="50" value="2"></div>
+                <div class="field"><label for="cfgReplenishInterval">至少间隔（分钟）</label><input id="cfgReplenishInterval" type="number" min="5" max="1440" value="120"></div>
+                <div class="field"><label for="cfgReplenishDailyCny">每天预算上限（¥）</label><input id="cfgReplenishDailyCny" type="number" min="0.1" max="100" step="0.1" value="1.0"></div>
+                <div class="field">
+                  <label for="cfgReplenishModel">Seedream 画质与预估费用</label>
+                  <select id="cfgReplenishModel" class="custom-select-source">
+                    <option value="doubao-seedream-5-5-261028">5.5 旗舰 · ¥0.23/张</option>
+                    <option value="doubao-seedream-5-0-flash-260915">5.0 Flash · ¥0.12/张</option>
+                  </select>
+                </div>
+              </div>
+              <div class="config-actions">
+                <button class="btn solid" id="saveReplenishConfigBtn" type="button">保存拍照设置</button>
+              </div>
+            </div>
+          </div>
+          <div class="card config-panel config-library-panel">
+            <div class="hd">
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg></span>
+              <div class="hd-text"><h2>本地素材库</h2><p>管理角色参考图、场景和穿搭，让照片保持一致的风格。</p></div>
+              <div class="hd-tools"><span class="badge" id="configLibBadge">未配置</span></div>
+            </div>
+            <div class="bd">
+              <div class="lib-summary-grid" id="libSummaryGrid">
+                <div class="lib-stat-pill"><span>角色锚</span><strong id="sumCharacters">--</strong></div>
+                <div class="lib-stat-pill"><span>2D 空镜</span><strong id="sumScenes">--</strong></div>
+                <div class="lib-stat-pill"><span>标准穿搭</span><strong id="sumOutfits">--</strong></div>
+                <div class="lib-stat-pill"><span>相册清单</span><strong id="sumTarget">--</strong></div>
+              </div>
+              <details class="lib-paths-drawer" id="libPathsDrawer">
+                <summary>编辑本机素材目录路径</summary>
+                <div class="lib-paths-body">
+                  <div class="field">
+                    <label for="cfgCharactersDir">角色立绘 / 正脸锚图目录 <small class="lib-status-line" id="stCharactersDir"></small></label>
+                    <input id="cfgCharactersDir" type="text" placeholder="例如 C:\TokiLife\references\characters">
+                  </div>
+                  <div class="field">
+                    <label for="cfgScenesDir">2D 昼夜空镜库目录 <small class="lib-status-line" id="stScenesDir"></small></label>
+                    <input id="cfgScenesDir" type="text" placeholder="例如 C:\TokiLife\references\scenes">
+                  </div>
+                  <div class="field">
+                    <label for="cfgOutfitsDir">标准穿搭参考库目录 <small class="lib-status-line" id="stOutfitsDir"></small></label>
+                    <input id="cfgOutfitsDir" type="text" placeholder="例如 C:\TokiLife\references\outfits">
+                  </div>
+                  <div class="field">
+                    <label for="cfgTargetAssetsDir">目标生活照素材库（一键入库） <small class="lib-status-line" id="stTargetAssetsDir"></small></label>
+                    <input id="cfgTargetAssetsDir" type="text" placeholder="例如 C:\TokiLife\assets">
+                  </div>
+                </div>
+              </details>
+              <div class="config-actions">
+                <button class="btn solid" id="saveLibraryConfigBtn" type="button">保存并刷新素材库</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="promptDialog" class="card" aria-labelledby="promptTitle">
+    <form method="dialog">
+      <h2 id="promptTitle">编辑画面描述</h2>
+      <textarea id="expandedPrompt" aria-label="画面描述" rows="12" autofocus></textarea>
+      <div class="action-bar">
+        <span class="hint" id="expandedCount"></span>
+        <div class="submit-group">
+          <button class="btn ghost" value="cancel">取消</button>
+          <button class="btn solid" value="apply">应用描述</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal-card card provider-dialog" id="settingsModal" aria-labelledby="settingsModalTitle">
+    <div class="hd">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+      <h2 id="settingsModalTitle">生图服务商</h2>
+      <div class="hd-tools"><button class="btn ghost sm icon-button" id="settingsCloseBtn" type="button" aria-label="关闭">×</button></div>
+    </div>
+    <div class="bd">
+      <div class="provider-switch" role="group" aria-label="接入方式">
+        <button id="builtinProviderBtn" type="button" aria-pressed="true" aria-controls="builtinProviderPanel"><span data-channel-label>生图平台</span> <span class="provider-tag">内置</span></button>
+        <button id="customProviderBtn" type="button" aria-pressed="false" aria-controls="customProviderPanel">第三方 API <span class="provider-tag">预览</span></button>
+      </div>
+      <section id="builtinProviderPanel" aria-labelledby="builtinProviderBtn">
+        <div class="settings-status-box" id="settingsStatusBox">正在读取 Key 状态…</div>
+        <div class="field">
+          <label for="apiKeyInput"><span data-channel-label>生图平台</span> API Key</label>
+          <div class="key-input-row">
+            <input id="apiKeyInput" type="password" autocomplete="off" placeholder="输入 API Key">
+            <button class="btn ghost sm" id="toggleKeyVisBtn" type="button">显示</button>
+          </div>
+        </div>
+        <p class="billing-warning">保存密钥不会扣费或开启自动拍照。提交生图任务会消耗服务商额度。</p>
+        <div class="settings-feedback hidden" id="settingsFeedback" role="status"></div>
+        <div class="action-bar">
+          <button class="btn ghost" id="clearKeyBtn" type="button">清空本地 Key</button>
+          <div class="submit-group">
+            <button class="btn ghost" id="settingsCancelBtn" type="button">取消</button>
+            <button class="btn solid" id="saveKeyBtn" type="button">保存 Key</button>
+          </div>
+        </div>
+      </section>
+      <section id="customProviderPanel" aria-labelledby="customProviderBtn" hidden>
+        <p class="provider-notice" id="providerNotice">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
+          <span>V1 仅预览接入方式。切换示例不会保存信息、发起请求或更改当前服务。</span>
+        </p>
+        <div class="provider-fields field">
+          <label>接口格式
+            <select id="providerExample" aria-describedby="providerNotice">
+              <option value="openai">OpenAI 兼容</option>
+              <option value="gemini">Gemini</option>
+              <option value="custom">自定义 HTTP</option>
+            </select>
+          </label>
+          <label>服务商名称<input id="exampleName" type="text" disabled></label>
+          <label class="provider-wide">接口地址（Base URL）<input id="exampleUrl" type="text" disabled></label>
+          <label class="provider-wide">模型 ID<input id="exampleModel" type="text" disabled></label>
+          <label class="provider-wide">API Key<input type="text" disabled placeholder="预览模式下无需填写密钥"></label>
+        </div>
+        <div class="action-bar">
+          <small>当前仍使用 <span data-channel-label>内置服务</span> 生图。</small>
+          <button class="btn ghost" id="closePreviewBtn" type="button">关闭</button>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog class="payment-dialog card" id="paymentDialog" aria-labelledby="paymentTitle">
+    <form method="dialog">
+      <div class="hd">
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v16M16 8.5c0-1.9-1.8-3-4-3s-4 1.1-4 3 1.8 3 4 3.4 4 1.5 4 3.4-1.8 3.1-4 3.1-4-1.2-4-3.1"/></svg></span>
+        <div class="hd-text"><h2 id="paymentTitle">确认本次费用</h2></div>
+      </div>
+      <div class="bd">
+        <p class="payment-action" id="paymentAction"></p>
+        <ul class="payment-shots hidden" id="paymentShots"></ul>
+        <div class="payment-total"><span>预估总额</span><strong id="paymentAmount"></strong></div>
+        <p class="billing-warning">费用提醒：确认提交将调用生图 API，消耗账户额度。实际费用以<span data-channel-label>生图平台</span>账单为准。</p>
+        <div class="action-bar">
+          <div class="submit-group"><button class="btn ghost" value="cancel" autofocus>取消</button>
+            <button class="btn solid" value="confirm">确认提交</button></div>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="lightbox" id="lightbox" aria-labelledby="lbTitle">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <strong id="lbTitle">预览</strong>
+        <button class="btn ghost sm" id="lbScaleBtn" type="button">原始尺寸</button>
+        <button class="btn ghost sm" id="lbCloseBtn" type="button" autofocus>关闭</button>
+      </div>
+      <div class="lightbox-stage"><img id="lbImg" alt=""></div>
+    </div>
+  </dialog>
+
+  <div class="modal hidden" id="rerunModal" role="dialog" aria-modal="true" aria-labelledby="rrTitle">
+    <div class="modal-card card">
+      <div class="hd">
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M20 12a8 8 0 11-2.4-5.7"/><path d="M20 4v4.4h-4.4"/></svg></span>
+        <div class="hd-text"><h2 id="rrTitle">单点重跑 <span id="rrShotLabel"></span></h2></div>
+        <div class="hd-tools"><button class="btn ghost sm icon-button" id="rrCloseBtn" type="button" aria-label="关闭">×</button></div>
+      </div>
+      <div class="bd">
+        <div class="form-grid">
+          <div class="field"><label for="rrModel">模型</label><select id="rrModel" class="custom-select-source"></select></div>
+          <div class="field"><label for="rrSize">分辨率</label><input id="rrSize" type="text"></div>
+          <div class="field checkbox-field"><label class="toggle-label"><input id="rrTransparent" type="checkbox">透明底 PNG</label></div>
+          <div class="field checkbox-field"><label class="toggle-label"><input id="rrNewVersion" type="checkbox">保留原图，另存新版本</label></div>
+        </div>
+        <div class="field"><strong>原镜头参考图顺序</strong><p id="rrReferences" class="muted"></p></div>
+        <div class="field"><label for="rrPrompt">画面描述</label><textarea id="rrPrompt" rows="4"></textarea></div>
+        <div class="action-bar"><button class="btn solid" id="rrSubmitBtn" type="button">继续重跑</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="publishModal" role="dialog" aria-modal="true" aria-labelledby="pubTitle">
+    <div class="modal-card card">
+      <div class="hd">
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 11l5 5 5-5M12 4v12"/></svg></span>
+        <div class="hd-text"><h2 id="pubTitle">加入素材库 <span id="pubShotLabel"></span></h2></div>
+        <div class="hd-tools"><button class="btn ghost sm icon-button" id="pubCloseBtn" type="button" aria-label="关闭">×</button></div>
+      </div>
+      <div class="bd">
+        <div class="publish-preview">
+          <img id="pubPreviewImg" alt="待入库预览">
+          <div class="publish-preview-meta">
+            <strong id="pubPreviewName"></strong>
+            <span class="muted" id="pubPreviewSize"></span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="pubTarget">纳入哪个素材库</label>
+          <select id="pubTarget" class="custom-select-source">
+            <option value="life_daily">生活照素材库 · 日常照片 (写入 manifest.json)</option>
+            <option value="life_try_on">生活照素材库 · 对镜试穿 (写入 manifest.json)</option>
+            <option value="characters">角色库 · 正脸锚图 / 透明立绘</option>
+            <option value="outfits">标准穿搭库 · 新增穿搭参考</option>
+            <option value="scenes">2D 空镜库 · 新增固定机位空镜</option>
+          </select>
+        </div>
+        <div id="pubRefFields" class="hidden">
+          <div class="form-grid">
+            <div class="field"><label for="pubAssetName">素材名称（文件名）</label><input id="pubAssetName" type="text" placeholder="例如 19_毛衣居家风 或 卧室午后空镜"></div>
+            <div class="field hidden" id="pubRefSlotField">
+              <label for="pubRefTimeSlot">空镜时段</label>
+              <select id="pubRefTimeSlot" class="custom-select-source">
+                <option value="day">日间空镜 (day)</option>
+                <option value="evening">傍晚空镜 (evening)</option>
+                <option value="late_night">深夜空镜 (late_night)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div id="pubLifeFields">
+          <div class="form-grid">
+            <div class="field"><label for="pubCharacterId">归属角色 ID (character_id)</label><input id="pubCharacterId" type="text" placeholder="默认当前角色，如 dafeyu 或新建角色 ID"></div>
+            <div class="field"><label for="pubCharacterName">角色显示名（新建角色可选）</label><input id="pubCharacterName" type="text" placeholder="例如 露娜 / 小蓝"></div>
+            <div class="field">
+              <label for="pubTimeSlot">光照时段</label>
+              <select id="pubTimeSlot" class="custom-select-source">
+                <option value="day">白天 (day)</option>
+                <option value="evening">傍晚 (evening)</option>
+                <option value="late_night">深夜 (late_night)</option>
+              </select>
+            </div>
+            <div class="field"><label for="pubRoom">房间 (room)</label><input id="pubRoom" type="text" value="home"></div>
+            <div class="field"><label for="pubSceneTag">场景标签 (scene_tag)</label><input id="pubSceneTag" type="text" value="sofa" placeholder="sofa / kitchen / bed / mirror"></div>
+            <div class="field"><label for="pubOutfit">穿搭 ID (outfit)</label><input id="pubOutfit" type="text" value="12_home_casual" placeholder="例如 12_home_casual"></div>
+            <div class="field"><label for="pubOutfitName">穿搭中文名（可选）</label><input id="pubOutfitName" type="text" placeholder="例如 居家休闲风"></div>
+          </div>
+          <div class="field"><label for="pubActivity">画面动作描述 (activity)</label><textarea id="pubActivity" rows="2" placeholder="客观描述画面中角色的衣着、动作与环境"></textarea></div>
+          <div class="field"><label for="pubKeywords">触发关键词（逗号分隔，可选）</label><input id="pubKeywords" type="text" placeholder="例如 做饭, 厨房, 煎蛋"></div>
+        </div>
+        <p class="muted" id="pubTargetHint"></p>
+        <div class="action-bar">
+          <button class="btn ghost" id="pubCancelBtn" type="button">取消</button>
+          <button class="btn ghost hidden" id="pubSubmitOnlyBtn" type="button">仅归入该角色，暂不切换</button>
+          <button class="btn solid" id="pubSubmitBtn" type="button">确认加入素材库</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

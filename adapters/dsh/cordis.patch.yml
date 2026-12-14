@@ -1,0 +1,66 @@
+# Feiyu Virtual Life bundle patch (V1-002-DSH, aligned with Core API v1-r2).
+#
+# Two rows, two jobs:
+#   1. feiyu-virtual-life-host  — Host scope, mounted once for the whole profile.
+#      It owns the browser-facing `/api/tokilife/*` routes that the Settings
+#      panel calls, and it never touches agent turns.
+#   2. preset-feiyu-life-poc    — Agent preset. Its own copy of the plugin runs
+#      with role `preset`, so `agent/pre-step` and `agent/turn-stopping` listeners
+#      only ever fire for sessions composed from this preset.
+#
+# Mounting one instance without the role switch would double-register routes and
+# inject the life context twice per turn, so keep `role` on both rows.
+- insert:
+    - id: feiyu-virtual-life-host
+      name: '@local/dsh-feiyu-virtual-life'
+      config:
+        role: 'host'
+        coreBaseUrl: 'http://127.0.0.1:7866'
+        characterId: 'active'
+        mediaMode: 'same_machine_local'
+        allowedAssetRoots: []
+        # The Go host serves Studio on a separate loopback port.
+        studioUrl: 'http://127.0.0.1:7865'
+    # Companion mode (`injectContext: false`, `appendMode: 'tool_only'`) is intentionally
+    # omitted from the default bundle rows so regular users cannot accidentally enable both
+    # the Preset and Companion rows at once. See `config.example.yaml` if integrating with
+    # another life plugin such as `dsh-dafeiyu-life`.
+    - id: preset-feiyu-life-poc
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: feiyu-life-poc
+        name: 'TokiLife 虚拟生活'
+        description: '结合 TokiLife 实时生活状态注入与确定性生活照/试穿图分享的虚拟陪伴预设。'
+        order: 90
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你正在参与虚拟同居日常对话。请根据注入的实时生活状态上下文自然回应，
+                保持口吻生活化与连贯；若有内部思考请用角色第一人称自然心声进行，
+                避免导演腔，不要提及系统规则、工具名或图片文件路径。
+              complete: true
+              includeRuntimeContext: false
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: feiyu-virtual-life
+            name: '@local/dsh-feiyu-virtual-life'
+            config:
+              role: 'preset'
+              coreBaseUrl: 'http://127.0.0.1:7866'
+              # Installed builds read the same per-user credentials as the Host.
+              characterId: 'active'
+              evaluateTimeoutMs: 1500
+              deliveryTimeoutMs: 1500
+              mediaProbeTimeoutMs: 1000
+              # Aligned with Core HTTP API v1-r2:
+              # - same_machine_local: validates the file, then prefers the persistent Core URL.
+              # - host_file: stores the verified file path for DSH Go to read via the connected host.
+              #   Both local modes require non-empty allowedAssetRoots or a configured assetsRoot.
+              # - remote_ephemeral_url: omits local path, renders signed relative media_url (default 120s TTL).
+              mediaMode: 'same_machine_local'
+              probeMediaUrlBeforeAppend: true
+              # Example: ['C:/TokiLife/assets']
+              allowedAssetRoots: []
+              appendMode: 'synthetic_step'

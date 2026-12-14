@@ -1,0 +1,23 @@
+{
+  "data_dir": "../tmp/core-service",
+  "media_signing_key_env": "FEIYU_CORE_MEDIA_SIGNING_KEY",
+  "media_url_ttl_seconds": 120,
+  "characters": {
+    "demo": {
+      "assets_dir": "../assets-sample",
+      "timezone": "Asia/Shanghai",
+      "try_on_minutes": 120,
+      "try_on_limit": 3,
+      "photo_window_minutes": 35,
+      "photo_limit": 2,
+      "cooldown_minutes": 20
+    }
+  },
+  "owners": {
+    "local-owner": {
+      "token_env": "FEIYU_CORE_LOCAL_TOKEN",
+      "character_ids": ["demo"],
+      "trusted_local_paths": false
+    }
+  }
+}
