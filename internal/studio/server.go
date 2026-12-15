@@ -96,6 +96,7 @@ type StudioServer struct {
 	jobsCh   chan func()
 	jobsWG   sync.WaitGroup
 	closed   bool
+	refPack  refPackState
 }
 
 // New constructs a StudioServer and starts its bounded background job workers.
@@ -229,7 +230,13 @@ func (s *StudioServer) registerRoutes() {
 	s.mux.HandleFunc("GET /api/studio/bootstrap", s.handleBootstrap)
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("POST /api/settings", s.handlePostSettings)
+	s.mux.HandleFunc("POST /api/settings/test", s.handleTestSettings)
 	s.mux.HandleFunc("GET /api/presets", s.handlePresets)
+	s.mux.HandleFunc("GET /api/studio/ref-thumbs", s.handleRefThumbs)
+	s.mux.HandleFunc("GET /api/studio/ref-thumbs/file/{category}/{filename}", s.handleRefThumbFile)
+	s.mux.HandleFunc("GET /api/studio/refpack/status", s.handleRefPackStatus)
+	s.mux.HandleFunc("POST /api/studio/refpack/download", s.handleRefPackDownload)
+	s.mux.HandleFunc("POST /api/studio/refpack/import", s.handleRefPackImport)
 	s.mux.HandleFunc("GET /api/studio/library", s.handleGetLibrary)
 	s.mux.HandleFunc("POST /api/studio/library/config", s.handlePostLibraryConfig)
 	s.mux.HandleFunc("GET /api/studio/replenish", s.handleGetReplenish)
@@ -524,6 +531,10 @@ func (s *StudioServer) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	res["replenish"] = s.replenishPayload()
 	res["has_api_key"] = hasKey
 	res["has_ark_key"] = s.channel.ID == config.SeedreamProvider && hasKey
+	if idx, err := loadRefThumbIndex(); err == nil {
+		res["ref_thumbs"] = idx
+	}
+	res["refpack"] = s.refPackStatusPayload()
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -588,6 +599,142 @@ func (s *StudioServer) handlePostSettings(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// POST /api/settings/test
+func (s *StudioServer) handleTestSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req struct {
+		APIKey string `json:"api_key"`
+		Model  string `json:"model"`
+		Save   bool   `json:"save"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+
+	rawKey := strings.TrimSpace(req.APIKey)
+	if rawKey != "" {
+		norm, err := config.NormalizeKey(rawKey)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":         false,
+				"error_code": "invalid_key",
+				"friendly":   "API Key 格式无效：" + err.Error(),
+				"detail":     err.Error(),
+			})
+			return
+		}
+		rawKey = norm
+	} else {
+		k, _, _ := s.settings.EffectiveKey(s.channel.KeyEnv, s.channel.ID)
+		rawKey = strings.TrimSpace(k)
+	}
+
+	if rawKey == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":         false,
+			"error_code": "invalid_key",
+			"friendly":   "尚未填写 API Key，请先输入后再测试连通。",
+			"detail":     "missing api key",
+		})
+		return
+	}
+
+	endpoint := "https://ark.cn-beijing.volces.com/api/v3/images/generations"
+	modelID := strings.TrimSpace(req.Model)
+	if modelID == "" && len(s.channel.Models) > 0 {
+		modelID = s.channel.Models[0].ID
+	}
+	if s.providerCfg != nil {
+		if pcfg, ok := s.providerCfg.Providers[s.channel.Provider]; ok {
+			if strings.TrimSpace(pcfg.BaseURL) != "" {
+				endpoint = strings.TrimSpace(pcfg.BaseURL)
+			}
+			if modelID == "" && strings.TrimSpace(pcfg.Model) != "" {
+				modelID = strings.TrimSpace(pcfg.Model)
+			}
+		}
+	}
+
+	// Zero-cost connectivity probe: valid model/prompt/size with invalid response_format.
+	// Gateway checks Auth (401) -> Model/Endpoint access (404) -> Quota (402/429) -> response_format (400 InvalidParameter).
+	probeBody, _ := json.Marshal(map[string]any{
+		"model":           modelID,
+		"prompt":          "tokilife connectivity probe",
+		"size":            "1024x1024",
+		"response_format": "__probe__",
+	})
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(probeBody))
+	if err != nil {
+		code, friendly := imagegen.ClassifyProviderError(err)
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"ok":         false,
+			"error_code": code,
+			"friendly":   friendly,
+			"detail":     err.Error(),
+		})
+		return
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+rawKey)
+
+	client := s.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		code, friendly := imagegen.ClassifyProviderError(err)
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"ok":         false,
+			"error_code": code,
+			"friendly":   friendly,
+			"detail":     strings.ReplaceAll(err.Error(), rawKey, "****"),
+		})
+		return
+	}
+	rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	_ = resp.Body.Close()
+
+	respText := strings.TrimSpace(string(rawResp))
+	lowResp := strings.ToLower(respText)
+
+	// 2xx or 400 InvalidParameter on response_format proves auth, model access, and network are all valid at zero cost.
+	if (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
+		(resp.StatusCode == http.StatusBadRequest &&
+			(strings.Contains(lowResp, "invalidparameter") || strings.Contains(lowResp, "response_format")) &&
+			!strings.Contains(lowResp, "invalidapikey") &&
+			!strings.Contains(lowResp, "unauthorized") &&
+			!strings.Contains(lowResp, "authentication") &&
+			!strings.Contains(lowResp, "modelnotfound") &&
+			!strings.Contains(lowResp, "invalidendpointormodel") &&
+			!strings.Contains(lowResp, "quota") &&
+			!strings.Contains(lowResp, "insufficient")) {
+		if req.Save && strings.TrimSpace(req.APIKey) != "" {
+			_ = s.settings.SaveKey(rawKey, s.channel.ID)
+		}
+		st, _ := s.settingsStatus()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"error_code":  "ok",
+			"friendly":    "API 连通测试通过！Key 与网络均正常，可以开始解锁高清资源包或生成图片。",
+			"has_api_key": st["has_api_key"],
+			"refpack":     s.refPackStatusPayload(),
+		})
+		return
+	}
+
+	probeErr := fmt.Errorf("HTTP %d from %s: %s", resp.StatusCode, endpoint, respText)
+	code, friendly := imagegen.ClassifyProviderError(probeErr)
+	writeJSON(w, http.StatusBadGateway, map[string]any{
+		"ok":         false,
+		"error_code": code,
+		"friendly":   friendly,
+		"detail":     strings.ReplaceAll(probeErr.Error(), rawKey, "****"),
+	})
 }
 
 // 6. GET /api/presets

@@ -441,3 +441,62 @@ func firstNonEmpty(vals ...string) string {
 	}
 	return ""
 }
+
+// ClassifyProviderError maps raw HTTP or network errors into user-friendly diagnostic categories.
+func ClassifyProviderError(err error) (code string, friendly string) {
+	if err == nil {
+		return "ok", ""
+	}
+	msg := err.Error()
+	low := strings.ToLower(msg)
+
+	switch {
+	case strings.Contains(low, "missing") && strings.Contains(low, "api key"),
+		strings.Contains(msg, "缺少") && strings.Contains(msg, "API Key"),
+		strings.Contains(low, "http 401"),
+		strings.Contains(low, "http 403"),
+		strings.Contains(low, "unauthorized"),
+		strings.Contains(low, "authentication"),
+		strings.Contains(low, "invalidapikey"),
+		strings.Contains(low, "invalid api key"),
+		strings.Contains(low, "invalid_api_key"),
+		strings.Contains(low, "access denied"):
+		return "invalid_key", "API Key 无效或未授权，请检查是否复制完整（不要包含多余空格或换行）。"
+
+	case strings.Contains(low, "http 404"),
+		strings.Contains(low, "invalidendpointormodel"),
+		strings.Contains(low, "modelnotfound"),
+		strings.Contains(low, "model_not_found"),
+		strings.Contains(low, "does not exist"),
+		strings.Contains(low, "not found"),
+		strings.Contains(low, "未启用模型"),
+		strings.Contains(low, "未开通"):
+		return "model_not_enabled", "模型或接入点未开通：请确认已在火山方舟控制台开通 Seedream 模型推理权限。"
+
+	case strings.Contains(low, "http 402"),
+		strings.Contains(low, "http 429"),
+		strings.Contains(low, "quota"),
+		strings.Contains(low, "insufficient"),
+		strings.Contains(low, "arrearage"),
+		strings.Contains(low, "overdue"),
+		strings.Contains(low, "rate limit"),
+		strings.Contains(msg, "余额不足"),
+		strings.Contains(msg, "额度"):
+		return "insufficient_quota", "账户余额或免费额度不足（或触发限流），请前往火山方舟控制台检查余额与配额。"
+
+	case errors.Is(err, context.DeadlineExceeded),
+		strings.Contains(low, "network error"),
+		strings.Contains(low, "deadline exceeded"),
+		strings.Contains(low, "timeout"),
+		strings.Contains(low, "connection refused"),
+		strings.Contains(low, "no such host"),
+		strings.Contains(low, "tls"),
+		strings.Contains(low, "proxy"),
+		strings.Contains(low, "eof"),
+		strings.Contains(low, "dial tcp"):
+		return "network_error", "网络或代理连接异常，请检查本机网络、DNS 或代理软件设置（火山方舟默认直连）。"
+
+	default:
+		return "unknown_error", "连通测试未通过，请检查 Key、模型权限或稍后重试。"
+	}
+}

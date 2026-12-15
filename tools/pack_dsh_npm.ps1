@@ -49,6 +49,13 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repoRoot 'ASSETS_NOTICE') -Destination (Join-Path $stage 'docs')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'assets-sample') -Destination (Join-Path $stage 'assets-sample') -Recurse
+    New-Item -ItemType Directory -Path (Join-Path $stage 'config') -Force | Out-Null
+    foreach ($refCfg in @('studio_references.json', 'studio_references.example.json')) {
+        $refCfgSrc = Join-Path $repoRoot ("config/$refCfg")
+        if (Test-Path -LiteralPath $refCfgSrc) {
+            Copy-Item -LiteralPath $refCfgSrc -Destination (Join-Path $stage "config/$refCfg")
+        }
+    }
 
     $manifest = Join-Path $stage 'package.json'
     $utf8 = [Text.UTF8Encoding]::new($false)
@@ -82,7 +89,7 @@ try {
     $env:CGO_ENABLED = '0'
     Push-Location -LiteralPath $repoRoot
     try {
-        go build -trimpath -buildvcs=false -o (Join-Path $stage 'bin/tokilife.exe') ./cmd/tokilife
+        go build -trimpath -buildvcs=false -ldflags="-s -w" -o (Join-Path $stage 'bin/tokilife.exe') ./cmd/tokilife
         if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
     } finally {
         Pop-Location

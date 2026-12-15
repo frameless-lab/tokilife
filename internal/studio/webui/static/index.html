@@ -45,6 +45,61 @@
     </header>
     <main class="main-content">
       <section class="tab-panel active studio" id="tab-studio" aria-label="生图工坊">
+        <section class="onboarding-bar card" id="onboardingBar" aria-label="新手 3 步起飞条">
+          <div class="onboarding-hd">
+            <div class="onboarding-title-group">
+              <span class="onboarding-badge" id="onboardingStatusBadge">新手引导</span>
+              <strong>3 步上手 TokiLife 生图工坊</strong>
+              <span class="muted onboarding-sub">不用全屏遮罩，随时可收起</span>
+            </div>
+            <div class="onboarding-hd-actions">
+              <button class="btn ghost sm" id="openRefPackModalBtn" type="button">高清参考包</button>
+              <button class="btn ghost sm" id="toggleOnboardingBtn" type="button" aria-expanded="true" aria-controls="onboardingBody">收起</button>
+            </div>
+          </div>
+          <div class="onboarding-body" id="onboardingBody">
+            <div class="onboarding-step">
+              <div class="step-num">1</div>
+              <div class="step-content">
+                <strong>一眼懂公式</strong>
+                <div class="formula-chips" aria-label="生图公式">
+                  <span class="formula-chip">透明穿搭底图</span>
+                  <span class="formula-op">+</span>
+                  <span class="formula-chip">无人空镜</span>
+                  <span class="formula-op">→</span>
+                  <span class="formula-chip is-result">真实光影融合生活照</span>
+                </div>
+                <p class="muted">无需 Key 即可在下方先预览全部 18 套穿搭与 24 张空镜。</p>
+              </div>
+            </div>
+            <div class="onboarding-step">
+              <div class="step-num">2</div>
+              <div class="step-content">
+                <strong>API 破冰</strong>
+                <details class="api-guide-details">
+                  <summary>如何获取火山方舟 Key（30 秒）</summary>
+                  <p class="muted">登录火山方舟控制台 → 创建 API Key → 开通 Seedream 5.0 Flash / 5.5 推理权限即可。仅在提交生图时按张计费。</p>
+                </details>
+                <div class="step-actions">
+                  <button class="btn ghost sm" id="onboardConfigKeyBtn" type="button">填写 Key</button>
+                  <button class="btn solid sm" id="onboardTestApiBtn" type="button">一键测试连通</button>
+                </div>
+                <p class="onboard-msg hidden" id="onboardApiMsg" role="status"></p>
+              </div>
+            </div>
+            <div class="onboarding-step">
+              <div class="step-num">3</div>
+              <div class="step-content">
+                <strong>首图闭环</strong>
+                <p class="muted" id="onboardStep3Desc">测试连通后可解锁高清参考底图，或直接用推荐组合试跑首图。</p>
+                <div class="step-actions">
+                  <button class="btn ghost sm" id="onboardUnlockPackBtn" type="button">解锁高清底图</button>
+                  <button class="btn solid sm" id="onboardQuickStartBtn" type="button">用推荐组合生成你的第一张图</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
         <div class="control">
           <div class="control-scroll">
             <section class="control-block">
@@ -94,6 +149,20 @@
                 <input id="outfitTextInput" type="text" placeholder="例如：米白粗线麻花针织开衫配白色内搭、深灰抽绳阔腿长裤">
               </div>
               <label class="toggle-label style-option hidden" id="styleAnchorField"><input id="styleAnchorCheck" type="checkbox" checked><span>使用内置画风锚图 <small>统一平涂风格</small></span></label>
+            </section>
+            <section class="control-block ref-showcase-block" id="refShowcaseSection">
+              <div class="section-row">
+                <h2>全量底图画廊 <small class="muted" id="refShowcaseBadge">(预览 18+24)</small></h2>
+                <div class="showcase-tabs" role="group" aria-label="底图分类">
+                  <button class="btn ghost sm is-active" id="showcaseTabOutfits" type="button" data-showcase="outfits">穿搭 18</button>
+                  <button class="btn ghost sm" id="showcaseTabScenes" type="button" data-showcase="scenes">空镜 24</button>
+                </div>
+              </div>
+              <div class="showcase-grid" id="refShowcaseGrid"></div>
+              <div class="showcase-footer">
+                <span class="muted" id="refShowcaseHint">点击缩略图可放大预览，选中后即可搭配生成。</span>
+                <button class="btn ghost sm" id="showcaseUnlockBtn" type="button">解锁高清底图</button>
+              </div>
             </section>
             <section class="control-block">
               <div id="singleModeFields">
@@ -406,6 +475,7 @@
           <button class="btn ghost" id="clearKeyBtn" type="button">清空本地 Key</button>
           <div class="submit-group">
             <button class="btn ghost" id="settingsCancelBtn" type="button">取消</button>
+            <button class="btn ghost" id="testKeyBtn" type="button">测试连通</button>
             <button class="btn solid" id="saveKeyBtn" type="button">保存 Key</button>
           </div>
         </div>
@@ -433,6 +503,44 @@
           <button class="btn ghost" id="closePreviewBtn" type="button">关闭</button>
         </div>
       </section>
+    </div>
+  </dialog>
+
+  <dialog class="modal-card card refpack-dialog" id="refPackModal" aria-labelledby="refPackTitle">
+    <div class="hd">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></span>
+      <div class="hd-text">
+        <h2 id="refPackTitle">解锁高清参考底图包</h2>
+        <p class="muted">含全量 18 套原尺寸透明穿搭 + 24 张 2D 昼夜空镜 + 12 张白模机位</p>
+      </div>
+      <div class="hd-tools"><button class="btn ghost sm icon-button" id="refPackCloseBtn" type="button" aria-label="关闭">×</button></div>
+    </div>
+    <div class="bd">
+      <div class="refpack-meta">
+        <div><span>压缩包体积</span><strong id="refPackSizeText">约 44.6 MB</strong></div>
+        <div><span>当前状态</span><strong id="refPackStateText">未解锁</strong></div>
+      </div>
+      <div class="refpack-progress-wrap hidden" id="refPackProgressWrap">
+        <div class="refpack-progress-bar"><div class="refpack-progress-fill" id="refPackProgressFill" style="width:0%"></div></div>
+        <div class="refpack-progress-meta">
+          <span id="refPackProgressLabel">准备下载…</span>
+          <strong id="refPackProgressPct">0%</strong>
+        </div>
+      </div>
+      <div class="settings-feedback hidden" id="refPackFeedback" role="status"></div>
+      <div class="refpack-actions">
+        <button class="btn solid" id="refPackDownloadBtn" type="button">开始下载高清资源包</button>
+        <button class="btn ghost hidden" id="refPackRetryBtn" type="button">重试下载</button>
+      </div>
+      <hr class="refpack-divider">
+      <div class="refpack-local-box">
+        <strong>网络受限兜底：手动导入本地资源包 (.zip)</strong>
+        <p class="muted">若在线下载较慢或受代理影响，可选择已下载的 <code>tokilife-studio-references.zip</code> 直接导入并自动挂载。</p>
+        <div class="refpack-local-row">
+          <input id="refPackFileInput" type="file" accept=".zip" class="refpack-file-input">
+          <button class="btn ghost sm" id="refPackImportBtn" type="button">导入本地 .zip</button>
+        </div>
+      </div>
     </div>
   </dialog>
 

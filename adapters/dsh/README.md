@@ -8,9 +8,9 @@
 
 在 DeepSeek Harness 中安装正式版：
 
-> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.2`，安装完成后告诉我是否要重启 DSH。
+> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.1.0`，安装完成后告诉我是否要重启 DSH。
 
-也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.0.2`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，并新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动。首次启动且图库为空时，会自动初始化包内 `assets-sample` 的 37 张图片，无需生图 Key 即可直接试「试穿春日约会风」。可在 Studio 替换或导入自己的照片。
+也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.1.0`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，并新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动。首次启动且图库为空时，会自动初始化包内 `assets-sample` 的 37 张图片，无需生图 Key 即可直接试「试穿春日约会风」。可在 Studio 替换或导入自己的照片。
 
 ## 这个包在 DSH 里是什么
 

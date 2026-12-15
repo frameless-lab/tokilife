@@ -14,15 +14,15 @@
 
 在 DeepSeek Harness 中安装：
 
-> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.0.2`，安装完成后告诉我是否要重启 DSH。
+> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.1.0`，安装完成后告诉我是否要重启 DSH。
 
-也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.0.2`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，再新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动。首次启动且图库为空时，会自动初始化随包的 37 张照片和试穿图，无需生图 Key 即可试「试穿春日约会风」。可在 Studio 替换或导入自己的照片。[npm](https://www.npmjs.com/package/dsh-tokilife) · [Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.0.2)
+也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.1.0`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，再新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动。首次启动且图库为空时，会自动初始化随包的 37 张照片和试穿图，无需生图 Key 即可试「试穿春日约会风」。可在 Studio 替换或导入自己的照片。[npm](https://www.npmjs.com/package/dsh-tokilife) · [Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.1.0)
 
-Windows x64 用户可从 [v1.0.2 Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.0.2) 下载 `tokilife-v1.0.2-windows-amd64.zip`，解压后在 DSH 安装并启用其中的 `bundle/`。首次启动且图库为空时，插件会自动导入随包图库。想先试一张图，可以说「试穿春日约会风」。移动端通过 DSH Go 连接桌面 DSH 后，可按指南启用 `host_file`。[安装与回滚](adapters/dsh/INSTALL_AND_ROLLBACK.md)
+Windows x64 用户可从 [v1.1.0 Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.1.0) 下载 `tokilife-v1.1.0-windows-amd64.zip`，解压后在 DSH 安装并启用其中的 `bundle/`。首次启动且图库为空时，插件会自动导入随包图库。想先试一张图，可以说「试穿春日约会风」。移动端通过 DSH Go 连接桌面 DSH 后，可按指南启用 `host_file`。[安装与回滚](adapters/dsh/INSTALL_AND_ROLLBACK.md)
 
 初始图库含日常照片、单人事件和试穿图。Studio 提供三张默认空镜和三张默认穿搭参考，并可连接单独解压的完整参考库。软件采用 MIT 许可。 [素材出处与分发范围](ASSETS_NOTICE) · [软件许可](LICENSE)
 
-[V1.0.2 发布说明](docs/RELEASE_V1.0.2.md) · [产品边界](docs/FEIYU_LIFE_V1_SPEC.md) · [后续路线图](docs/ROADMAP.md)
+[V1.1.0 发布说明](docs/RELEASE_V1.1.0.md) · [V1.1 规划与状态](PROJECT_STATUS.md) · [产品边界](docs/FEIYU_LIFE_V1_SPEC.md) · [后续路线图](docs/ROADMAP.md)
 
 ## AI 致谢
 

@@ -1,0 +1,343 @@
+{
+    "version":  "1.1",
+    "outfits":  [
+                    {
+                        "id":  "01_冬日学院风",
+                        "name":  "冬日学院风",
+                        "label":  "01_冬日学院风",
+                        "rel_path":  "outfits/01_冬日学院风.png",
+                        "thumb_file":  "outfits/01_冬日学院风.webp",
+                        "bytes":  9922
+                    },
+                    {
+                        "id":  "02_格纹学院风",
+                        "name":  "格纹学院风",
+                        "label":  "02_格纹学院风",
+                        "rel_path":  "outfits/02_格纹学院风.png",
+                        "thumb_file":  "outfits/02_格纹学院风.webp",
+                        "bytes":  9968
+                    },
+                    {
+                        "id":  "03_都市休闲风",
+                        "name":  "都市休闲风",
+                        "label":  "03_都市休闲风",
+                        "rel_path":  "outfits/03_都市休闲风.png",
+                        "thumb_file":  "outfits/03_都市休闲风.webp",
+                        "bytes":  9814
+                    },
+                    {
+                        "id":  "04_轻熟文艺风",
+                        "name":  "轻熟文艺风",
+                        "label":  "04_轻熟文艺风",
+                        "rel_path":  "outfits/04_轻熟文艺风.png",
+                        "thumb_file":  "outfits/04_轻熟文艺风.webp",
+                        "bytes":  9394
+                    },
+                    {
+                        "id":  "05_轻燕学院风",
+                        "name":  "轻燕学院风",
+                        "label":  "05_轻燕学院风",
+                        "rel_path":  "outfits/05_轻燕学院风.png",
+                        "thumb_file":  "outfits/05_轻燕学院风.webp",
+                        "bytes":  12556
+                    },
+                    {
+                        "id":  "06_秋日书屋风",
+                        "name":  "秋日书屋风",
+                        "label":  "06_秋日书屋风",
+                        "rel_path":  "outfits/06_秋日书屋风.png",
+                        "thumb_file":  "outfits/06_秋日书屋风.webp",
+                        "bytes":  9858
+                    },
+                    {
+                        "id":  "07_轻甜休闲风",
+                        "name":  "轻甜休闲风",
+                        "label":  "07_轻甜休闲风",
+                        "rel_path":  "outfits/07_轻甜休闲风.png",
+                        "thumb_file":  "outfits/07_轻甜休闲风.webp",
+                        "bytes":  10268
+                    },
+                    {
+                        "id":  "08_都市通勤风",
+                        "name":  "都市通勤风",
+                        "label":  "08_都市通勤风",
+                        "rel_path":  "outfits/08_都市通勤风.png",
+                        "thumb_file":  "outfits/08_都市通勤风.webp",
+                        "bytes":  10988
+                    },
+                    {
+                        "id":  "09_冬日暖绒风",
+                        "name":  "冬日暖绒风",
+                        "label":  "09_冬日暖绒风",
+                        "rel_path":  "outfits/09_冬日暖绒风.png",
+                        "thumb_file":  "outfits/09_冬日暖绒风.webp",
+                        "bytes":  10418
+                    },
+                    {
+                        "id":  "10_春日约会风",
+                        "name":  "春日约会风",
+                        "label":  "10_春日约会风",
+                        "rel_path":  "outfits/10_春日约会风.png",
+                        "thumb_file":  "outfits/10_春日约会风.webp",
+                        "bytes":  13182
+                    },
+                    {
+                        "id":  "11_运动机能风",
+                        "name":  "运动机能风",
+                        "label":  "11_运动机能风",
+                        "rel_path":  "outfits/11_运动机能风.png",
+                        "thumb_file":  "outfits/11_运动机能风.webp",
+                        "bytes":  10404
+                    },
+                    {
+                        "id":  "12_居家休闲风",
+                        "name":  "居家休闲风",
+                        "label":  "12_居家休闲风",
+                        "rel_path":  "outfits/12_居家休闲风.png",
+                        "thumb_file":  "outfits/12_居家休闲风.webp",
+                        "bytes":  9814
+                    },
+                    {
+                        "id":  "13_深色开衫米白裙",
+                        "name":  "深色开衫米白裙",
+                        "label":  "13_深色开衫米白裙",
+                        "rel_path":  "outfits/13_深色开衫米白裙.png",
+                        "thumb_file":  "outfits/13_深色开衫米白裙.webp",
+                        "bytes":  10246
+                    },
+                    {
+                        "id":  "14_米色外套深灰长裙",
+                        "name":  "米色外套深灰长裙",
+                        "label":  "14_米色外套深灰长裙",
+                        "rel_path":  "outfits/14_米色外套深灰长裙.png",
+                        "thumb_file":  "outfits/14_米色外套深灰长裙.webp",
+                        "bytes":  10556
+                    },
+                    {
+                        "id":  "15_深色马甲浅色长裙",
+                        "name":  "深色马甲浅色长裙",
+                        "label":  "15_深色马甲浅色长裙",
+                        "rel_path":  "outfits/15_深色马甲浅色长裙.png",
+                        "thumb_file":  "outfits/15_深色马甲浅色长裙.webp",
+                        "bytes":  10758
+                    },
+                    {
+                        "id":  "16_蜜桃粉居家长裤",
+                        "name":  "蜜桃粉居家长裤",
+                        "label":  "16_蜜桃粉居家长裤",
+                        "rel_path":  "outfits/16_蜜桃粉居家长裤.png",
+                        "thumb_file":  "outfits/16_蜜桃粉居家长裤.webp",
+                        "bytes":  9630
+                    },
+                    {
+                        "id":  "17_兔耳连帽短装",
+                        "name":  "兔耳连帽短装",
+                        "label":  "17_兔耳连帽短装",
+                        "rel_path":  "outfits/17_兔耳连帽短装.png",
+                        "thumb_file":  "outfits/17_兔耳连帽短装.webp",
+                        "bytes":  10356
+                    },
+                    {
+                        "id":  "18_粉色层叠连衣裙",
+                        "name":  "粉色层叠连衣裙",
+                        "label":  "18_粉色层叠连衣裙",
+                        "rel_path":  "outfits/18_粉色层叠连衣裙.png",
+                        "thumb_file":  "outfits/18_粉色层叠连衣裙.webp",
+                        "bytes":  10734
+                    }
+                ],
+    "scenes":  [
+                   {
+                       "id":  "day__mirror_empty",
+                       "name":  "mirror_empty",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/mirror_empty.webp",
+                       "thumb_file":  "scenes/day__mirror_empty.webp",
+                       "bytes":  7800
+                   },
+                   {
+                       "id":  "day__冬日阳光下的温馨镜头6",
+                       "name":  "冬日阳光下的温馨镜头6",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/冬日阳光下的温馨镜头6.webp",
+                       "thumb_file":  "scenes/day__冬日阳光下的温馨镜头6.webp",
+                       "bytes":  5166
+                   },
+                   {
+                       "id":  "day__冬日阳光下的温馨玄关",
+                       "name":  "冬日阳光下的温馨玄关",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/冬日阳光下的温馨玄关.webp",
+                       "thumb_file":  "scenes/day__冬日阳光下的温馨玄关.webp",
+                       "bytes":  3824
+                   },
+                   {
+                       "id":  "day__暖阳绿植与雪景客厅",
+                       "name":  "暖阳绿植与雪景客厅",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/暖阳绿植与雪景客厅.webp",
+                       "thumb_file":  "scenes/day__暖阳绿植与雪景客厅.webp",
+                       "bytes":  6712
+                   },
+                   {
+                       "id":  "day__暖阳下的动漫客厅电视墙镜头8",
+                       "name":  "暖阳下的动漫客厅电视墙镜头8",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/暖阳下的动漫客厅电视墙镜头8.webp",
+                       "thumb_file":  "scenes/day__暖阳下的动漫客厅电视墙镜头8.webp",
+                       "bytes":  5336
+                   },
+                   {
+                       "id":  "day__暖阳下的温馨客厅镜头3",
+                       "name":  "暖阳下的温馨客厅镜头3",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/暖阳下的温馨客厅镜头3.webp",
+                       "thumb_file":  "scenes/day__暖阳下的温馨客厅镜头3.webp",
+                       "bytes":  5246
+                   },
+                   {
+                       "id":  "day__暖阳下的玄关衣帽架与红莓花瓶镜头7",
+                       "name":  "暖阳下的玄关衣帽架与红莓花瓶镜头7",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/暖阳下的玄关衣帽架与红莓花瓶镜头7.webp",
+                       "thumb_file":  "scenes/day__暖阳下的玄关衣帽架与红莓花瓶镜头7.webp",
+                       "bytes":  3460
+                   },
+                   {
+                       "id":  "day__温暖午后的阳光客厅镜头2",
+                       "name":  "温暖午后的阳光客厅镜头2",
+                       "time_slot":  "day",
+                       "rel_path":  "scenes/day/温暖午后的阳光客厅镜头2.webp",
+                       "thumb_file":  "scenes/day__温暖午后的阳光客厅镜头2.webp",
+                       "bytes":  5062
+                   },
+                   {
+                       "id":  "evening__balcony_evening",
+                       "name":  "balcony_evening",
+                       "time_slot":  "evening",
+                       "rel_path":  "scenes/evening/balcony_evening.webp",
+                       "thumb_file":  "scenes/evening__balcony_evening.webp",
+                       "bytes":  6240
+                   },
+                   {
+                       "id":  "evening__desk_evening",
+                       "name":  "desk_evening",
+                       "time_slot":  "evening",
+                       "rel_path":  "scenes/evening/desk_evening.webp",
+                       "thumb_file":  "scenes/evening__desk_evening.webp",
+                       "bytes":  6498
+                   },
+                   {
+                       "id":  "evening__kitchen_evening",
+                       "name":  "kitchen_evening",
+                       "time_slot":  "evening",
+                       "rel_path":  "scenes/evening/kitchen_evening.webp",
+                       "thumb_file":  "scenes/evening__kitchen_evening.webp",
+                       "bytes":  3968
+                   },
+                   {
+                       "id":  "evening__sofa_evening",
+                       "name":  "sofa_evening",
+                       "time_slot":  "evening",
+                       "rel_path":  "scenes/evening/sofa_evening.webp",
+                       "thumb_file":  "scenes/evening__sofa_evening.webp",
+                       "bytes":  4484
+                   },
+                   {
+                       "id":  "late_night__cam07_bedroom_wide",
+                       "name":  "cam07_bedroom_wide",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/cam07_bedroom_wide.webp",
+                       "thumb_file":  "scenes/late_night__cam07_bedroom_wide.webp",
+                       "bytes":  3872
+                   },
+                   {
+                       "id":  "late_night__cam08_bedroom_front",
+                       "name":  "cam08_bedroom_front",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/cam08_bedroom_front.webp",
+                       "thumb_file":  "scenes/late_night__cam08_bedroom_front.webp",
+                       "bytes":  2940
+                   },
+                   {
+                       "id":  "late_night__cam09_bedroom_bedside",
+                       "name":  "cam09_bedroom_bedside",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/cam09_bedroom_bedside.webp",
+                       "thumb_file":  "scenes/late_night__cam09_bedroom_bedside.webp",
+                       "bytes":  3568
+                   },
+                   {
+                       "id":  "late_night__cam13_balcony_rail",
+                       "name":  "cam13_balcony_rail",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/cam13_balcony_rail.webp",
+                       "thumb_file":  "scenes/late_night__cam13_balcony_rail.webp",
+                       "bytes":  4792
+                   },
+                   {
+                       "id":  "late_night__cam18_kitchen_dining",
+                       "name":  "cam18_kitchen_dining",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/cam18_kitchen_dining.webp",
+                       "thumb_file":  "scenes/late_night__cam18_kitchen_dining.webp",
+                       "bytes":  3550
+                   },
+                   {
+                       "id":  "late_night__entry_coat",
+                       "name":  "entry_coat",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/entry_coat.webp",
+                       "thumb_file":  "scenes/late_night__entry_coat.webp",
+                       "bytes":  2560
+                   },
+                   {
+                       "id":  "late_night__entry_sofa",
+                       "name":  "entry_sofa",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/entry_sofa.webp",
+                       "thumb_file":  "scenes/late_night__entry_sofa.webp",
+                       "bytes":  3510
+                   },
+                   {
+                       "id":  "late_night__entry_wide",
+                       "name":  "entry_wide",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/entry_wide.webp",
+                       "thumb_file":  "scenes/late_night__entry_wide.webp",
+                       "bytes":  2898
+                   },
+                   {
+                       "id":  "late_night__sofa_front",
+                       "name":  "sofa_front",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/sofa_front.webp",
+                       "thumb_file":  "scenes/late_night__sofa_front.webp",
+                       "bytes":  2968
+                   },
+                   {
+                       "id":  "late_night__sofa_side",
+                       "name":  "sofa_side",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/sofa_side.webp",
+                       "thumb_file":  "scenes/late_night__sofa_side.webp",
+                       "bytes":  3764
+                   },
+                   {
+                       "id":  "late_night__深夜暖灯下的温馨客厅",
+                       "name":  "深夜暖灯下的温馨客厅",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/深夜暖灯下的温馨客厅.webp",
+                       "thumb_file":  "scenes/late_night__深夜暖灯下的温馨客厅.webp",
+                       "bytes":  3314
+                   },
+                   {
+                       "id":  "late_night__深夜暖光下的静谧客厅",
+                       "name":  "深夜暖光下的静谧客厅",
+                       "time_slot":  "late_night",
+                       "rel_path":  "scenes/late_night/深夜暖光下的静谧客厅.webp",
+                       "thumb_file":  "scenes/late_night__深夜暖光下的静谧客厅.webp",
+                       "bytes":  4880
+                   }
+               ]
+}

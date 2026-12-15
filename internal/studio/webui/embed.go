@@ -17,3 +17,8 @@ var BuiltinScenesFS embed.FS
 //
 //go:embed builtin_outfits/*.webp
 var BuiltinOutfitsFS embed.FS
+
+// RefThumbsFS embeds the 1:1 aligned lightweight WebP thumbnails for all reference outfits and scenes.
+//
+//go:embed ref_thumbs/index.json ref_thumbs/outfits/*.webp ref_thumbs/scenes/*.webp
+var RefThumbsFS embed.FS

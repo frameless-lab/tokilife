@@ -1,7 +1,7 @@
 (() => {
   // Display only. Keep samples out of gallery selection, references and job payloads.
-  const DAY_SAMPLE = {url: "/static/seaside.png", shot_id: "海风与晴日"};
-  const NIGHT_SAMPLE = {url: "/static/moonlit-studio.png", shot_id: "月夜画室"};
+  const DAY_SAMPLE = {url: "/static/seaside.webp", shot_id: "海风与晴日"};
+  const NIGHT_SAMPLE = {url: "/static/moonlit-studio.webp", shot_id: "月夜画室"};
 
   function sampleArtwork() {
     return document.documentElement.dataset.theme === "light" ? DAY_SAMPLE : NIGHT_SAMPLE;
@@ -71,6 +71,11 @@
     isConfirming: false,
     isSubmitting: false,
     cooldownUntil: 0,
+    refThumbs: { outfits: [], scenes: [] },
+    refpack: null,
+    showcaseTab: "outfits",
+    refPackPollTimer: null,
+    quickStartActive: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1530,7 +1535,13 @@
           submissionState("active", null);
           updateSubmitProtectionUI();
           if (job.status === "error") renderJobError(job.error || "生成失败");
-          showToast(job.status === "done" ? "生成任务完成" : "生成失败，请查看提示");
+          if (job.status === "done" && state.quickStartActive) {
+            state.quickStartActive = false;
+            $("stagePublishBtn")?.classList.add("is-highlight-pulse");
+            showToast("首图生成成功！可点击「加入素材库」或预览效果");
+          } else {
+            showToast(job.status === "done" ? "生成任务完成" : "生成失败，请查看提示");
+          }
           loadGallery(job.status === "done");
           if (state.mode === "batch") updateEstimate();
         }
@@ -1973,6 +1984,13 @@
     state.builtinOutfits = outfitsData.outfits || presetsData.builtin_outfits || data.builtin_outfits || [];
     state.library = data.library || presetsData.library || { paths: {}, status: {}, characters: [], scenes: [], outfits: [] };
     state.replenish = data.replenish || state.replenish;
+    state.refThumbs = data.ref_thumbs || { outfits: [], scenes: [] };
+    if (!state.refThumbs.outfits?.length) {
+      fetch("/api/studio/ref-thumbs").then(r => r.json()).then(d => {
+        if (d.ok) { state.refThumbs = d; renderRefShowcase(); }
+      }).catch(() => {});
+    }
+    state.refpack = data.refpack || null;
 
     $("workDirInput").value = data.default_work_dir;
     renderKeyStatus(settingsData);
@@ -2435,6 +2453,358 @@
     }
     loadStudioCharacters();
     loadGallery();
+    initV11Features();
+  }
+
+  function isRefPackReady() {
+    const lib = state.library || {};
+    return Boolean(state.refpack?.references_ready || ((lib.outfits || []).length >= 18 && (lib.scenes || []).length >= 24));
+  }
+
+  function updateOnboardingUI() {
+    const hasKey = Boolean(state.settings?.has_api_key);
+    const packReady = isRefPackReady();
+    const badge = $("onboardingStatusBadge");
+    if (badge) {
+      badge.textContent = hasKey && packReady ? "已就绪" : (!hasKey ? "第 2 步：待配 API" : "第 3 步：待解锁底图");
+      badge.className = "onboarding-badge" + (hasKey && packReady ? " is-ok" : "");
+    }
+    const desc = $("onboardStep3Desc");
+    if (desc) {
+      desc.textContent = packReady
+        ? "全量 18 套穿搭 + 24 张空镜已就绪，点下方按钮一键生成首图！"
+        : "测试连通后可解锁高清参考底图，或直接用内置底图试跑首图。";
+    }
+    const unlockBtn = $("onboardUnlockPackBtn");
+    if (unlockBtn) unlockBtn.textContent = packReady ? "高清底图已解锁 ✓" : "解锁高清底图";
+    const showcaseBtn = $("showcaseUnlockBtn");
+    if (showcaseBtn) showcaseBtn.textContent = packReady ? "高清库已就绪 ✓" : "解锁高清底图";
+  }
+
+  function renderRefShowcase() {
+    const grid = $("refShowcaseGrid");
+    if (!grid) return;
+    const isOutfits = state.showcaseTab !== "scenes";
+    const items = isOutfits ? (state.refThumbs?.outfits || []) : (state.refThumbs?.scenes || []);
+    const packReady = isRefPackReady();
+    const badge = $("refShowcaseBadge");
+    if (badge) badge.textContent = packReady ? "(高清已解锁 18+24)" : "(预览 18+24)";
+
+    grid.innerHTML = "";
+    for (const item of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "showcase-card " + (isOutfits ? "is-outfit" : "is-scene");
+      btn.title = (item.name || item.id) + (packReady ? "（高清已就绪，点击预览）" : "（轻量预览，点击放大或解锁）");
+
+      const wrap = document.createElement("div");
+      wrap.className = "showcase-thumb-wrap" + (isOutfits ? " thumb-checker-bg" : "");
+      const img = document.createElement("img");
+      img.src = item.thumb_url;
+      img.alt = item.name || item.id;
+      img.loading = "lazy";
+      wrap.appendChild(img);
+
+      const name = document.createElement("span");
+      name.className = "showcase-name";
+      name.textContent = item.name || item.id;
+
+      const tag = document.createElement("span");
+      tag.className = "showcase-tag" + (packReady ? " is-ready" : "");
+      tag.textContent = packReady ? "高清" : "预览";
+
+      btn.append(wrap, name, tag);
+      btn.addEventListener("click", () => {
+        // Preview in Lightbox with alpha-safe backdrop
+        const lb = $("lightbox");
+        const lbImg = $("lbImg");
+        $("lbTitle").textContent = (isOutfits ? "穿搭参考 · " : "2D 空镜 · ") + (item.name || item.id);
+        lbImg.src = item.thumb_url;
+        lbImg.className = isOutfits ? "thumb-checker-bg" : "";
+        lb.showModal();
+      });
+      grid.appendChild(btn);
+    }
+    updateOnboardingUI();
+  }
+
+  async function runSettingsConnectTest(rawKeyInput = "", saveOnSuccess = true, targetMsgEl = null) {
+    const msgEl = targetMsgEl || $("settingsFeedback");
+    if (msgEl) {
+      msgEl.textContent = "正在测试 API 连通性…";
+      msgEl.className = msgEl.id === "onboardApiMsg" ? "onboard-msg" : "settings-feedback";
+      msgEl.classList.remove("hidden");
+    }
+    try {
+      const resp = await fetch("/api/settings/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: rawKeyInput,
+          model: $("modelSelect")?.value || "",
+          save: saveOnSuccess,
+        }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        if (msgEl) {
+          msgEl.textContent = data.friendly || "API 连通测试通过！";
+          msgEl.className = (msgEl.id === "onboardApiMsg" ? "onboard-msg ok" : "settings-feedback ok");
+          msgEl.classList.remove("hidden");
+        }
+        await refreshSettings().catch(() => {});
+        if (data.refpack) state.refpack = data.refpack;
+        updateOnboardingUI();
+        showToast("API 连通测试通过");
+        if (!isRefPackReady()) {
+          openRefPackModal(true);
+        }
+        return true;
+      }
+      const friendly = data.friendly || data.detail || "连通测试失败，请检查配置。";
+      if (msgEl) {
+        msgEl.textContent = friendly;
+        msgEl.className = (msgEl.id === "onboardApiMsg" ? "onboard-msg err" : "settings-feedback err");
+        msgEl.classList.remove("hidden");
+      }
+      return false;
+    } catch {
+      if (msgEl) {
+        msgEl.textContent = "无法连接本地 Studio 服务，请确认服务正常运行。";
+        msgEl.className = (msgEl.id === "onboardApiMsg" ? "onboard-msg err" : "settings-feedback err");
+        msgEl.classList.remove("hidden");
+      }
+      return false;
+    }
+  }
+
+  function renderRefPackStatus(st) {
+    if (!st) return;
+    state.refpack = st;
+    const total = Number(st.total_bytes || st.expected_bytes || 46713855);
+    const dl = Number(st.downloaded_bytes || 0);
+    const pct = Number(st.progress || 0);
+    $("refPackSizeText").textContent = `${(total / (1024 * 1024)).toFixed(1)} MB`;
+
+    const statusMap = {
+      idle: "未解锁",
+      downloading: "正在下载…",
+      extracting: "正在校验并解压…",
+      ready: "已解锁并挂载 ✓",
+      error: "下载失败",
+    };
+    $("refPackStateText").textContent = statusMap[st.status] || st.status;
+    const progWrap = $("refPackProgressWrap");
+    const fb = $("refPackFeedback");
+    const dlBtn = $("refPackDownloadBtn");
+    const retryBtn = $("refPackRetryBtn");
+
+    if (st.status === "downloading" || st.status === "extracting") {
+      progWrap.classList.remove("hidden");
+      $("refPackProgressFill").style.width = `${pct}%`;
+      $("refPackProgressPct").textContent = `${pct}%`;
+      $("refPackProgressLabel").textContent = st.status === "extracting"
+        ? "正在安全解压并挂载至素材库…"
+        : `已下载 ${(dl / (1024 * 1024)).toFixed(1)} / ${(total / (1024 * 1024)).toFixed(1)} MB`;
+      dlBtn.disabled = true;
+      retryBtn.classList.add("hidden");
+      fb.classList.add("hidden");
+    } else if (st.status === "ready") {
+      progWrap.classList.remove("hidden");
+      $("refPackProgressFill").style.width = "100%";
+      $("refPackProgressPct").textContent = "100%";
+      $("refPackProgressLabel").textContent = `已完成（穿搭 ${st.outfits_imported || 18} 套，空镜 ${st.scenes_imported || 24} 张）`;
+      dlBtn.disabled = false;
+      retryBtn.classList.add("hidden");
+      fb.textContent = "高清参考底图已全部就绪！";
+      fb.className = "settings-feedback ok";
+      fb.classList.remove("hidden");
+    } else if (st.status === "error") {
+      dlBtn.disabled = false;
+      retryBtn.classList.remove("hidden");
+      fb.textContent = st.error || "下载失败，可点击重试或使用下方手动导入本地 .zip。";
+      fb.className = "settings-feedback err";
+      fb.classList.remove("hidden");
+    } else {
+      progWrap.classList.add("hidden");
+      dlBtn.disabled = false;
+      retryBtn.classList.add("hidden");
+      fb.classList.add("hidden");
+    }
+    updateOnboardingUI();
+    renderRefShowcase();
+  }
+
+  function pollRefPackProgress() {
+    if (state.refPackPollTimer) clearInterval(state.refPackPollTimer);
+    const tick = async () => {
+      try {
+        const resp = await fetch("/api/studio/refpack/status", { cache: "no-store" });
+        const st = await resp.json();
+        renderRefPackStatus(st);
+        if (st.status === "ready" || st.status === "error" || st.status === "idle") {
+          clearInterval(state.refPackPollTimer);
+          state.refPackPollTimer = null;
+          if (st.status === "ready") {
+            const libResp = await fetch("/api/studio/library", { cache: "no-store" });
+            const libData = await libResp.json();
+            if (libData.ok) {
+              state.library = libData;
+              renderLibraryConfig();
+              updateOnboardingUI();
+              renderRefShowcase();
+            }
+          }
+        }
+      } catch {
+        // ignore transient polling error
+      }
+    };
+    state.refPackPollTimer = setInterval(tick, 600);
+    tick();
+  }
+
+  function openRefPackModal(autoFromTest = false) {
+    fetch("/api/studio/refpack/status", { cache: "no-store" })
+      .then(r => r.json())
+      .then(st => renderRefPackStatus(st))
+      .catch(() => {});
+    const modal = $("refPackModal");
+    if (modal && !modal.open) modal.showModal();
+    if (autoFromTest && $("refPackFeedback")) {
+      $("refPackFeedback").textContent = "API 已连通！推荐立即下载完整高清参考底图包（约 44.6 MB）解锁全部穿搭与空镜。";
+      $("refPackFeedback").className = "settings-feedback ok";
+      $("refPackFeedback").classList.remove("hidden");
+    }
+  }
+
+  function initV11Features() {
+    renderRefShowcase();
+    updateOnboardingUI();
+
+    $("toggleOnboardingBtn")?.addEventListener("click", () => {
+      const bar = $("onboardingBar");
+      const collapsed = bar.classList.toggle("is-collapsed");
+      $("toggleOnboardingBtn").textContent = collapsed ? "展开" : "收起";
+      $("toggleOnboardingBtn").setAttribute("aria-expanded", String(!collapsed));
+    });
+
+    $("showcaseTabOutfits")?.addEventListener("click", () => {
+      state.showcaseTab = "outfits";
+      $("showcaseTabOutfits").classList.add("is-active");
+      $("showcaseTabScenes").classList.remove("is-active");
+      renderRefShowcase();
+    });
+    $("showcaseTabScenes")?.addEventListener("click", () => {
+      state.showcaseTab = "scenes";
+      $("showcaseTabScenes").classList.add("is-active");
+      $("showcaseTabOutfits").classList.remove("is-active");
+      renderRefShowcase();
+    });
+
+    const handleUnlockTrigger = () => {
+      if (!state.settings?.has_api_key) {
+        openSettingsModal("解锁高清参考底图前，请先配置并测试你的生图 API Key。");
+        return;
+      }
+      openRefPackModal(false);
+    };
+    $("showcaseUnlockBtn")?.addEventListener("click", handleUnlockTrigger);
+    $("onboardUnlockPackBtn")?.addEventListener("click", handleUnlockTrigger);
+    $("openRefPackModalBtn")?.addEventListener("click", () => openRefPackModal(false));
+
+    $("onboardConfigKeyBtn")?.addEventListener("click", () => openSettingsModal());
+    $("onboardTestApiBtn")?.addEventListener("click", async () => {
+      if (!state.settings?.has_api_key) {
+        openSettingsModal("请先输入你的 API Key，然后点击「测试连通」。");
+        return;
+      }
+      await runSettingsConnectTest("", false, $("onboardApiMsg"));
+    });
+
+    $("testKeyBtn")?.addEventListener("click", async () => {
+      const inp = $("apiKeyInput").value.trim();
+      await runSettingsConnectTest(inp, Boolean(inp), $("settingsFeedback"));
+    });
+
+    $("refPackCloseBtn")?.addEventListener("click", () => $("refPackModal").close());
+
+    const triggerDownload = async () => {
+      const resp = await fetch("/api/studio/refpack/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await resp.json();
+      if (!resp.ok && data.detail) {
+        const fb = $("refPackFeedback");
+        fb.textContent = data.detail;
+        fb.className = "settings-feedback err";
+        fb.classList.remove("hidden");
+        return;
+      }
+      renderRefPackStatus(data);
+      pollRefPackProgress();
+    };
+    $("refPackDownloadBtn")?.addEventListener("click", triggerDownload);
+    $("refPackRetryBtn")?.addEventListener("click", triggerDownload);
+
+    $("refPackImportBtn")?.addEventListener("click", async () => {
+      const fileInput = $("refPackFileInput");
+      const file = fileInput?.files?.[0];
+      const fb = $("refPackFeedback");
+      if (!file) {
+        fb.textContent = "请先选择本地 tokilife-studio-references.zip 文件。";
+        fb.className = "settings-feedback err";
+        fb.classList.remove("hidden");
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", file);
+      fb.textContent = "正在校验并导入本地 .zip 资源包…";
+      fb.className = "settings-feedback";
+      fb.classList.remove("hidden");
+      try {
+        const resp = await fetch("/api/studio/refpack/import", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok) {
+          fb.textContent = data.detail || "导入本地资源包失败。";
+          fb.className = "settings-feedback err";
+          fb.classList.remove("hidden");
+          return;
+        }
+        if (data.library) {
+          state.library = data.library;
+          renderLibraryConfig();
+        }
+        renderRefPackStatus(data);
+        showToast("本地资源包导入成功！");
+      } catch {
+        fb.textContent = "导入请求失败，请确认文件大小与网络状态。";
+        fb.className = "settings-feedback err";
+        fb.classList.remove("hidden");
+      }
+    });
+
+    $("onboardQuickStartBtn")?.addEventListener("click", () => {
+      if (!state.settings?.has_api_key) {
+        openSettingsModal("请先配置并测试 API Key，即可一键生成你的第一张图。");
+        return;
+      }
+      // Pre-fill recommended starter recipe (daily_scene) + builtin outfit + builtin scene
+      const dailyPreset = state.starterPresets.find(p => p.id === "daily_scene") || state.starterPresets[0];
+      if (dailyPreset) applyStarterRecipe(dailyPreset.id);
+      if (state.builtinOutfits.length) {
+        state.refs[0] = "builtin_outfit:" + state.builtinOutfits[0].id;
+      }
+      if (state.builtinScenes.length) {
+        state.refs[1] = "builtin_scene:" + state.builtinScenes[0].id;
+      }
+      renderRefs();
+      updateEstimate();
+      state.quickStartActive = true;
+      $("generateBtn")?.click();
+    });
   }
 
   init();

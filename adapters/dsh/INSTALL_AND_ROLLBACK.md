@@ -36,7 +36,7 @@ Copy-Item -LiteralPath assets-sample -Destination $bundleDir -Recurse
 
 $env:CGO_ENABLED = "0"
 $exe = Join-Path $bundleDir "bin/tokilife.exe"
-go build -trimpath -buildvcs=false -o $exe ./cmd/tokilife
+go build -trimpath -buildvcs=false -ldflags="-s -w" -o $exe ./cmd/tokilife
 if ($LASTEXITCODE -ne 0) { throw "TokiLife 构建失败" }
 
 $env:TOKILIFE_TEST_EXE = $exe

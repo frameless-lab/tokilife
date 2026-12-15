@@ -22,6 +22,8 @@
     "locale/*.json",
     "docs",
     "assets-sample",
+    "config/studio_references.json",
+    "config/studio_references.example.json",
     "icon.svg",
     "config.example.yaml",
     "README.md",
