@@ -88,6 +88,9 @@ func (s *StudioServer) reference(root, src string, save bool) (string, error) {
 				break
 			}
 		}
+	case strings.HasPrefix(src, "builtin_outfit:"):
+		ext = ".webp"
+		raw, err = readBuiltinOutfit(strings.TrimPrefix(src, "builtin_outfit:"))
 	default:
 		if !filepath.IsAbs(src) {
 			src = filepath.Join(root, src)

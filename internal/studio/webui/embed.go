@@ -1,4 +1,4 @@
-// Package webui embeds the Studio WebUI frontend assets and built-in scene references.
+// Package webui embeds the Studio WebUI frontend assets and built-in references.
 package webui
 
 import "embed"
@@ -12,3 +12,8 @@ var StaticFS embed.FS
 //
 //go:embed builtin_scenes/*
 var BuiltinScenesFS embed.FS
+
+// BuiltinOutfitsFS embeds the Studio's starter outfit references.
+//
+//go:embed builtin_outfits/*.webp
+var BuiltinOutfitsFS embed.FS

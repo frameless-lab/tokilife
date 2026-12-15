@@ -2,66 +2,1092 @@
   "version": "1.0",
   "items": [
     {
-      "id": "bedroom_day_casual_denim_desk_reading",
-      "rel_path": "bedroom/day/casual_denim/desk_reading.png",
+      "id": "v2_bed_main",
+      "rel_path": "home/day/16_peach_pajama/bed_main.webp",
       "media_type": "image",
       "room": "home",
       "time_slot": "day",
-      "outfit": "casual_denim",
-      "scene_tag": "desk",
-      "activity": "窗边书桌上摊着一本书，旁边放着咖啡。",
-      "tags": ["desk", "reading"]
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "bed",
+      "activity": "她窝在被子里睡眼惺忪地自拍。",
+      "tags": [
+        "bed",
+        "main"
+      ],
+      "keywords": [
+        "起床",
+        "赖床",
+        "被窝",
+        "卧室"
+      ]
     },
     {
-      "id": "sample_day_desk_bookmark",
-      "rel_path": "bedroom/day/casual_denim/desk_bookmark.png",
+      "id": "v2_chores_main",
+      "rel_path": "home/day/07_sweet_casual/chores_main.webp",
       "media_type": "image",
       "room": "home",
       "time_slot": "day",
-      "outfit": "casual_denim",
-      "scene_tag": "desk",
-      "activity": "窗边书桌上的书夹好了书签，咖啡杯移到了右侧。",
-      "tags": ["desk", "reading"]
+      "outfit": "07_sweet_casual",
+      "outfit_name": "轻甜休闲风",
+      "outfit_type": "scene_only",
+      "aliases": [
+        "轻甜休闲风",
+        "轻甜",
+        "07",
+        "sweet"
+      ],
+      "scene_tag": "chores",
+      "activity": "她弯腰整理沙发抱枕。",
+      "tags": [
+        "chores",
+        "main"
+      ],
+      "keywords": [
+        "家务",
+        "打扫",
+        "整理沙发",
+        "收拾客厅"
+      ]
     },
     {
-      "id": "sample_evening_balcony_sunset",
-      "rel_path": "home/evening/casual_denim/balcony_sunset.png",
+      "id": "v2_dining_main",
+      "rel_path": "home/day/12_home_casual/dining_main.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "dining",
+      "activity": "她在餐桌前用叉子吃煎蛋吐司。",
+      "tags": [
+        "dining",
+        "main"
+      ],
+      "keywords": [
+        "餐桌",
+        "吃饭",
+        "吃早餐",
+        "吃早饭"
+      ]
+    },
+    {
+      "id": "v2_dining_close",
+      "rel_path": "home/day/12_home_casual/dining_close.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "dining",
+      "activity": "她举起玻璃杯里的牛奶向你干杯。",
+      "tags": [
+        "dining",
+        "close"
+      ],
+      "keywords": [
+        "餐桌",
+        "吃饭",
+        "吃早餐",
+        "吃早饭"
+      ]
+    },
+    {
+      "id": "v2_sofa_main",
+      "rel_path": "home/day/12_home_casual/sofa_main.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "sofa",
+      "activity": "她坐在沙发上抱着金色靠垫。",
+      "tags": [
+        "sofa",
+        "main"
+      ],
+      "keywords": [
+        "沙发休息",
+        "抱枕",
+        "窝在沙发"
+      ]
+    },
+    {
+      "id": "v2_sofa_close",
+      "rel_path": "home/day/12_home_casual/sofa_close.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "sofa",
+      "activity": "她把脸贴在靠垫上朝你微笑。",
+      "tags": [
+        "sofa",
+        "close"
+      ],
+      "keywords": [
+        "沙发休息",
+        "抱枕",
+        "窝在沙发"
+      ]
+    },
+    {
+      "id": "home_day_03_urban_casual_p0_day_03_kitchen_coffee",
+      "rel_path": "home/day/03_urban_casual/p0_day_03_kitchen_coffee.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "03_urban_casual",
+      "outfit_name": "都市休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "都市休闲风",
+        "都市休闲",
+        "03",
+        "urban"
+      ],
+      "scene_tag": "kitchen",
+      "activity": "她正站在厨房操作台旁，双手捧着一杯咖啡。",
+      "tags": [
+        "home",
+        "day",
+        "03_urban_casual",
+        "kitchen",
+        "image"
+      ]
+    },
+    {
+      "id": "home_day_03_urban_casual_p0_day_03_kitchen_toast",
+      "rel_path": "home/day/03_urban_casual/p0_day_03_kitchen_toast.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "03_urban_casual",
+      "outfit_name": "都市休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "都市休闲风",
+        "都市休闲",
+        "03",
+        "urban"
+      ],
+      "scene_tag": "kitchen",
+      "activity": "她正坐在餐桌旁拿起一片烤吐司，手边放着一杯牛奶。",
+      "tags": [
+        "home",
+        "day",
+        "03_urban_casual",
+        "kitchen",
+        "image"
+      ]
+    },
+    {
+      "id": "home_day_03_urban_casual_p0_pov_day_03_desk_coffee",
+      "rel_path": "home/day/03_urban_casual/p0_pov_day_03_desk_coffee.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "03_urban_casual",
+      "outfit_name": "都市休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "都市休闲风",
+        "都市休闲",
+        "03",
+        "urban"
+      ],
+      "scene_tag": "desk",
+      "activity": "第一人称视角：她正在白天书桌前把咖啡杯放到摊开的手账本旁，没有看镜头，只露出了灰蓝针织袖口与随手拍下的桌面。",
+      "tags": [
+        "home",
+        "day",
+        "03_urban_casual",
+        "desk",
+        "pov",
+        "image"
+      ],
+      "keywords": [
+        "窗外",
+        "书桌",
+        "咖啡",
+        "手账",
+        "pov"
+      ]
+    },
+    {
+      "id": "home_day_12_home_casual_p1_kitchen_selfie_kettle",
+      "rel_path": "home/day/12_home_casual/p1_kitchen_selfie_kettle.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "kitchen",
+      "activity": "白天在厨房等水开，她单手举着手机，目光落在灶台上冒热气的水壶。",
+      "tags": [
+        "home",
+        "day",
+        "12_home_casual",
+        "image"
+      ],
+      "keywords": [
+        "厨房",
+        "烧水",
+        "水壶"
+      ],
+      "camera_source": "selfie_front"
+    },
+    {
+      "id": "home_day_12_home_casual_p1_kitchen_pov_breakfast_blender_v2",
+      "rel_path": "home/day/12_home_casual/p1_kitchen_pov_breakfast_blender_v2.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "kitchen",
+      "activity": "第一人称视角：她站在厨房料理台前，低头拍刚放下的早餐盘，奶油色袖口也入了镜。",
+      "tags": [
+        "home",
+        "day",
+        "12_home_casual",
+        "image"
+      ],
+      "keywords": [
+        "厨房",
+        "早餐",
+        "料理台"
+      ],
+      "camera_source": "pov"
+    },
+    {
+      "id": "home_day_16_peach_pajama_p2_bed_pov_morning_quilt",
+      "rel_path": "home/day/16_peach_pajama/p2_bed_pov_morning_quilt.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "bed",
+      "activity": "第一人称视角：她在被窝里低头拉起被角，早上的光从右边照在睡裤和被子上。",
+      "tags": [
+        "bed",
+        "main"
+      ],
+      "keywords": [
+        "床边",
+        "被窝",
+        "早晨",
+        "起床"
+      ],
+      "camera_source": "pov"
+    },
+    {
+      "id": "home_day_16_peach_pajama_p2_balcony_pov_bedroom_window",
+      "rel_path": "home/day/16_peach_pajama/p2_balcony_pov_bedroom_window.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "balcony",
+      "activity": "第一人称视角：她拉开一点卧室侧窗的帘子，拍下窗外日光里的屋顶和树梢。",
+      "tags": [
+        "bed",
+        "main"
+      ],
+      "keywords": [
+        "窗外",
+        "看窗外",
+        "窗边",
+        "白天"
+      ],
+      "camera_source": "pov"
+    },
+    {
+      "id": "home_evening_03_urban_casual_evening_sofa_lazy",
+      "rel_path": "home/evening/03_urban_casual/evening_sofa_lazy.webp",
       "media_type": "image",
       "room": "home",
       "time_slot": "evening",
-      "outfit": "casual_denim",
-      "scene_tag": "balcony",
-      "activity": "阳台栏杆外，落日照着远处的山影。",
-      "tags": ["balcony", "sunset"]
+      "outfit": "03_urban_casual",
+      "outfit_name": "都市休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "都市休闲风",
+        "都市休闲",
+        "03",
+        "urban"
+      ],
+      "scene_tag": "sofa",
+      "activity": "她穿白袜蜷在沙发上，抱紧姜黄色抱枕，下巴抵着枕头懒懒地看过来。",
+      "tags": [
+        "home",
+        "evening",
+        "03_urban_casual",
+        "image"
+      ]
     },
     {
-      "id": "bedroom_late_night_home_pajama_bedside_lamp",
-      "rel_path": "bedroom/late_night/home_pajama/bedside_lamp.gif",
-      "media_type": "gif",
+      "id": "v2_desk_main",
+      "rel_path": "home/evening/04_literary/desk_main.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "04_literary",
+      "outfit_name": "轻熟文艺风",
+      "outfit_type": "scene_only",
+      "aliases": [
+        "轻熟文艺风",
+        "文艺风",
+        "04",
+        "literary"
+      ],
+      "scene_tag": "desk",
+      "activity": "她在台灯下低头写字。",
+      "tags": [
+        "desk",
+        "main"
+      ],
+      "keywords": [
+        "写字",
+        "书桌",
+        "写作"
+      ]
+    },
+    {
+      "id": "v2_desk_close",
+      "rel_path": "home/evening/04_literary/desk_close.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "04_literary",
+      "outfit_name": "轻熟文艺风",
+      "outfit_type": "scene_only",
+      "aliases": [
+        "轻熟文艺风",
+        "文艺风",
+        "04",
+        "literary"
+      ],
+      "scene_tag": "desk",
+      "activity": "她放下笔托腮看向镜头。",
+      "tags": [
+        "desk",
+        "close"
+      ],
+      "keywords": [
+        "写字",
+        "书桌",
+        "写作"
+      ]
+    },
+    {
+      "id": "v2_reading_main",
+      "rel_path": "home/evening/12_home_casual/reading_main.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "desk",
+      "activity": "她在书桌旁借着台灯翻看绿皮书。",
+      "tags": [
+        "desk",
+        "main"
+      ],
+      "keywords": [
+        "看书",
+        "阅读",
+        "读书",
+        "植物图鉴"
+      ]
+    },
+    {
+      "id": "home_evening_12_home_casual_p0_pov_evening_12_balcony_sunset",
+      "rel_path": "home/evening/12_home_casual/p0_pov_evening_12_balcony_sunset.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家休闲",
+        "居家装",
+        "12",
+        "home_casual"
+      ],
+      "scene_tag": "balcony",
+      "activity": "第一人称视角：她正在傍晚阳台扶着栏杆看窗外晚霞与刚亮灯的城市，没有看镜头，把眼前的黄昏随手拍了下来。",
+      "tags": [
+        "home",
+        "evening",
+        "12_home_casual",
+        "balcony",
+        "pov",
+        "image"
+      ],
+      "keywords": [
+        "窗外",
+        "晚霞",
+        "日落",
+        "阳台",
+        "黄昏",
+        "pov"
+      ]
+    },
+    {
+      "id": "home_evening_03_urban_casual_p1_sofa_selfie_game",
+      "rel_path": "home/evening/03_urban_casual/p1_sofa_selfie_game.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "03_urban_casual",
+      "outfit_name": "都市休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "都市休闲风",
+        "都市休闲",
+        "03",
+        "urban"
+      ],
+      "scene_tag": "sofa",
+      "activity": "傍晚窝在沙发上，她举着手机随手自拍，低头用空着的手点一下搁在腿上的掌机。",
+      "tags": [
+        "home",
+        "evening",
+        "03_urban_casual",
+        "image"
+      ],
+      "keywords": [
+        "沙发",
+        "掌机",
+        "游戏"
+      ],
+      "camera_source": "selfie_front"
+    },
+    {
+      "id": "home_evening_03_urban_casual_p1_sofa_pov_blanket",
+      "rel_path": "home/evening/03_urban_casual/p1_sofa_pov_blanket.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "03_urban_casual",
+      "outfit_name": "都市休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "都市休闲风",
+        "都市休闲",
+        "03",
+        "urban"
+      ],
+      "scene_tag": "sofa",
+      "activity": "第一人称视角：她窝在沙发上低头拍了拍盖着薄毯的腿，露出一截白袜和蓝灰色针织袖口。",
+      "tags": [
+        "home",
+        "evening",
+        "03_urban_casual",
+        "image"
+      ],
+      "keywords": [
+        "沙发",
+        "薄毯",
+        "白袜"
+      ],
+      "camera_source": "pov"
+    },
+    {
+      "id": "home_evening_12_home_casual_p1_balcony_selfie_plant",
+      "rel_path": "home/evening/12_home_casual/p1_balcony_selfie_plant.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "balcony",
+      "activity": "傍晚在阳台，她单手举手机自拍，低头拨开栏杆边一片贴着窗框的绿叶。",
+      "tags": [
+        "home",
+        "evening",
+        "12_home_casual",
+        "image"
+      ],
+      "keywords": [
+        "阳台",
+        "绿植",
+        "傍晚"
+      ],
+      "camera_source": "selfie_front"
+    },
+    {
+      "id": "home_evening_12_home_casual_p1_balcony_pov_city_lights",
+      "rel_path": "home/evening/12_home_casual/p1_balcony_pov_city_lights.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "evening",
+      "outfit": "12_home_casual",
+      "outfit_name": "居家休闲风",
+      "outfit_type": "daily",
+      "aliases": [
+        "居家休闲风",
+        "居家装",
+        "居家休闲",
+        "针织开衫",
+        "12",
+        "casual"
+      ],
+      "scene_tag": "balcony",
+      "activity": "第一人称视角：她端着茶站在阳台上拍窗外，隔着栏杆能看见刚亮起的街灯。",
+      "tags": [
+        "home",
+        "evening",
+        "12_home_casual",
+        "image"
+      ],
+      "keywords": [
+        "阳台",
+        "窗外",
+        "看窗外",
+        "街灯",
+        "晚霞"
+      ],
+      "camera_source": "pov"
+    },
+    {
+      "id": "home_late_night_16_peach_pajama_night_sofa_yawn",
+      "rel_path": "home/late_night/16_peach_pajama/night_sofa_yawn.webp",
+      "media_type": "image",
       "room": "home",
       "time_slot": "late_night",
-      "outfit": "home_pajama",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "sofa",
+      "activity": "她半靠着抱枕和针织毯，抬手掩嘴打了个困倦的哈欠。",
+      "tags": [
+        "home",
+        "late_night",
+        "16_peach_pajama",
+        "image"
+      ]
+    },
+    {
+      "id": "home_late_night__events_late_night_snack_night_egg_snack_caught",
+      "rel_path": "home/late_night/_events/late_night_snack/night_egg_snack_caught.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "sofa",
+      "activity": "她刚拆开夜宵盒，举着烤鸡腿准备咬下去，抬眼发现被抓个正着。",
+      "tags": [
+        "home",
+        "late_night",
+        "16_peach_pajama",
+        "image",
+        "late_night_snack"
+      ],
+      "event_tag": "late_night_snack"
+    },
+    {
+      "id": "v2_gaming_main",
+      "rel_path": "home/late_night/17_bunny_pajama/gaming_main.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "17_bunny_pajama",
+      "outfit_name": "兔耳连帽短装",
+      "outfit_type": "scene_only",
+      "aliases": [
+        "兔耳连帽短装",
+        "兔耳",
+        "兔耳装",
+        "兔耳睡衣",
+        "兔子",
+        "17",
+        "bunny"
+      ],
+      "scene_tag": "gaming",
+      "activity": "她戴着兔耳帽盘腿坐在沙发上玩游戏。",
+      "tags": [
+        "gaming",
+        "main"
+      ],
+      "keywords": [
+        "打游戏",
+        "手柄",
+        "玩游戏"
+      ]
+    },
+    {
+      "id": "v2_gaming_close",
+      "rel_path": "home/late_night/17_bunny_pajama/gaming_close.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "17_bunny_pajama",
+      "outfit_name": "兔耳连帽短装",
+      "outfit_type": "scene_only",
+      "aliases": [
+        "兔耳连帽短装",
+        "兔耳",
+        "兔耳装",
+        "兔耳睡衣",
+        "兔子",
+        "17",
+        "bunny"
+      ],
+      "scene_tag": "gaming",
+      "activity": "她笑着举起白色手柄。",
+      "tags": [
+        "gaming",
+        "close"
+      ],
+      "keywords": [
+        "打游戏",
+        "手柄",
+        "玩游戏"
+      ]
+    },
+    {
+      "id": "home_late_night_16_peach_pajama_p0_ln_16_kitchen_water",
+      "rel_path": "home/late_night/16_peach_pajama/p0_ln_16_kitchen_water.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "蜜桃粉居家套装",
+        "蜜桃粉居家装",
+        "蜜桃粉睡衣",
+        "蜜桃粉",
+        "粉睡衣",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "kitchen",
+      "activity": "她正站在厨房操作台前，把水壶里的温水倒进玻璃杯。",
+      "tags": [
+        "home",
+        "late_night",
+        "16_peach_pajama",
+        "kitchen",
+        "image"
+      ]
+    },
+    {
+      "id": "home_late_night_16_peach_pajama_p1_bed_selfie_quilt",
+      "rel_path": "home/late_night/16_peach_pajama/p1_bed_selfie_quilt.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
       "scene_tag": "bed",
-      "activity": "床头灯的暖光落在枕边，窗外能看见月亮。",
-      "tags": ["bed", "bedside_lamp"]
+      "activity": "深夜坐在床沿，她举着手机自拍，低头用空着的手把滑下的被角拉上来。",
+      "tags": [
+        "home",
+        "late_night",
+        "16_peach_pajama",
+        "image"
+      ],
+      "keywords": [
+        "床边",
+        "被窝",
+        "睡前"
+      ],
+      "camera_source": "selfie_front"
+    },
+    {
+      "id": "home_late_night_16_peach_pajama_p1_bed_pov_quilt",
+      "rel_path": "home/late_night/16_peach_pajama/p1_bed_pov_quilt.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "bed",
+      "activity": "第一人称视角：她靠着枕头低头拍被窝，蜜桃睡裤和床头暖灯一起入了镜。",
+      "tags": [
+        "home",
+        "late_night",
+        "16_peach_pajama",
+        "image"
+      ],
+      "keywords": [
+        "床边",
+        "被窝",
+        "睡前"
+      ],
+      "camera_source": "pov"
+    },
+    {
+      "id": "home_late_night_16_peach_pajama_p1_desk_selfie_notes_blender_v2",
+      "rel_path": "home/late_night/16_peach_pajama/p1_desk_selfie_notes_blender_v2.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "desk",
+      "activity": "深夜坐在书桌边，她戴着耳机举手机自拍，低头在搁在腿上的本子里记笔记。",
+      "tags": [
+        "home",
+        "late_night",
+        "16_peach_pajama",
+        "image"
+      ],
+      "keywords": [
+        "书桌",
+        "写笔记",
+        "耳机"
+      ],
+      "camera_source": "selfie_front"
+    },
+    {
+      "id": "home_late_night_16_peach_pajama_p1_desk_pov_towel_blender_v2",
+      "rel_path": "home/late_night/16_peach_pajama/p1_desk_pov_towel_blender_v2.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "late_night",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "粉睡衣",
+        "蜜桃粉",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "desk",
+      "activity": "第一人称视角：她在床头灯的暖光下低头写笔记，键盘和干发巾的一角入了镜。",
+      "tags": [
+        "home",
+        "late_night",
+        "16_peach_pajama",
+        "image"
+      ],
+      "keywords": [
+        "书桌",
+        "干发巾",
+        "笔记"
+      ],
+      "camera_source": "pov"
     }
   ],
   "try_on_items": [
     {
-      "id": "sample_try_on_sage_cardigan",
-      "rel_path": "try_on/sample_sage_cardigan/mirror.png",
+      "id": "v2_mirror_main",
+      "rel_path": "home/day/02_plaid/mirror_main.webp",
       "media_type": "image",
       "room": "home",
       "time_slot": "day",
       "mode": "try_on",
-      "outfit": "sample_sage_cardigan",
-      "outfit_name": "鼠尾草绿开衫",
+      "outfit": "02_plaid",
+      "outfit_name": "格纹学院风",
       "outfit_type": "try_on_only",
-      "occasion": "casual",
-      "aliases": ["鼠尾草绿开衫", "绿开衫"],
+      "aliases": [
+        "格纹学院风",
+        "格纹裙",
+        "学院风",
+        "格纹学院",
+        "02",
+        "plaid"
+      ],
       "scene_tag": "mirror",
-      "activity": "镜前的试衣人台展示了一件鼠尾草绿开衫。",
-      "tags": ["mirror", "try_on"]
+      "activity": "她举起手机对镜展示格纹裙。",
+      "tags": [
+        "mirror",
+        "try_on",
+        "main"
+      ]
+    },
+    {
+      "id": "try_on_10_floral",
+      "rel_path": "try_on/10_floral.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "mode": "try_on",
+      "outfit": "10_floral",
+      "outfit_name": "春日约会风",
+      "outfit_type": "try_on_only",
+      "aliases": [
+        "春日约会风",
+        "春日约会",
+        "碎花裙",
+        "草帽",
+        "约会风",
+        "10",
+        "floral"
+      ],
+      "scene_tag": "mirror",
+      "activity": "白天全身镜试穿展示，春日约会风。",
+      "tags": [
+        "mirror",
+        "try_on"
+      ]
+    },
+    {
+      "id": "try_on_11_techwear",
+      "rel_path": "try_on/11_techwear.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "mode": "try_on",
+      "outfit": "11_techwear",
+      "outfit_name": "运动机能风",
+      "outfit_type": "try_on_only",
+      "aliases": [
+        "运动机能风",
+        "机能风",
+        "机能装",
+        "运动机能",
+        "运动装",
+        "11",
+        "techwear"
+      ],
+      "scene_tag": "mirror",
+      "activity": "白天全身镜试穿展示，运动机能风。",
+      "tags": [
+        "mirror",
+        "try_on"
+      ]
+    },
+    {
+      "id": "try_on_13_cardigan",
+      "rel_path": "try_on/13_cardigan.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "mode": "try_on",
+      "outfit": "13_cardigan",
+      "outfit_name": "深色开衫米白裙",
+      "outfit_type": "scene_only",
+      "aliases": [
+        "深色开衫米白裙",
+        "白裙",
+        "米白裙",
+        "白裙子",
+        "深色开衫",
+        "13",
+        "cardigan"
+      ],
+      "scene_tag": "mirror",
+      "activity": "白天全身镜试穿展示，深色开衫米白裙。",
+      "tags": [
+        "mirror",
+        "try_on"
+      ]
+    },
+    {
+      "id": "try_on_16_peach_pajama",
+      "rel_path": "try_on/16_peach_pajama.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "mode": "try_on",
+      "outfit": "16_peach_pajama",
+      "outfit_name": "蜜桃粉居家长裤",
+      "outfit_type": "daily",
+      "aliases": [
+        "蜜桃粉居家长裤",
+        "蜜桃粉居家套装",
+        "蜜桃粉居家装",
+        "蜜桃粉睡衣",
+        "蜜桃粉那套居家的",
+        "蜜桃粉那套",
+        "蜜桃粉",
+        "粉睡衣",
+        "睡衣",
+        "16",
+        "peach"
+      ],
+      "scene_tag": "mirror",
+      "activity": "她穿着蜜桃粉居家长裤和奶白色长袖上衣，一手插兜，举起手机对镜微笑。",
+      "tags": [
+        "mirror",
+        "try_on"
+      ]
+    },
+    {
+      "id": "try_on_17_bunny_pajama",
+      "rel_path": "try_on/17_bunny_pajama.webp",
+      "media_type": "image",
+      "room": "home",
+      "time_slot": "day",
+      "mode": "try_on",
+      "outfit": "17_bunny_pajama",
+      "outfit_name": "兔耳连帽短装",
+      "outfit_type": "scene_only",
+      "aliases": [
+        "兔耳连帽短装",
+        "兔耳",
+        "兔耳装",
+        "兔耳睡衣",
+        "兔子",
+        "17",
+        "bunny"
+      ],
+      "scene_tag": "mirror",
+      "activity": "白天全身镜试穿展示，兔耳连帽短装。",
+      "tags": [
+        "mirror",
+        "try_on"
+      ]
     }
   ]
 }

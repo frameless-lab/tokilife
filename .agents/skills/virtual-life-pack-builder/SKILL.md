@@ -2,13 +2,13 @@
 name: virtual-life-pack-builder
 description: >
   下游防撞景居家分镜与素材包工厂：读取上游 character_manifest.json 与穿搭立绘，
-  按防撞景矩阵生成覆盖 5 类空间与多景别的 shotlist.json，通过 tools/studio_gen.py 生图或导出人工清单，
-  并输出含 scene_tag 与内心 OS 图文反差槽位的 events.json 草案及接入 tools/scan_assets.py 完成入库。
+  按防撞景矩阵生成覆盖 5 类空间与多景别的 shotlist.json，交给 Go Studio 或人工制作，
+  输出含 scene_tag 与内心 OS 图文反差槽位的 events.json 草案，再通过 Go 扫描入库。
 ---
 
 # Virtual Life Pack Builder（下游防撞景生活素材包工厂）
 
-负责将上游角色卡转化为可直接挂载到 `core.LifeEngine` 的虚拟生活素材包（`<assets_dir>/<room>/<time_slot>/<outfit>/<file>` + `manifest.json` + `events.json`）。
+负责将上游角色卡转化为Go Core 可读取 的虚拟生活素材包（`<assets_dir>/<room>/<time_slot>/<outfit>/<file>` + `manifest.json` + `events.json`）。
 
 ## 强制前置输入
 
@@ -44,19 +44,11 @@ description: >
    - 阶段 3A 精绘空镜用 `doubao-seedream-5-5-261028`、`1920x1080`。锁原机位、透视与家具位置，重绘材质和光影。
    - 阶段 3B 固定机位柔光日常用 `doubao-seedream-5-0-flash-260915`、`1920x1080`（¥0.12/张，11–12 秒）。仅传透明全身立绘与 2D 空镜，禁止混传阶段 1 旧衣正脸。写一个明确主动动作，禁用「双手自然垂放」等复刻立绘的描述。
    - 阶段 4 强方向光、坐卧交互和同房间近景用 `doubao-seedream-5-5-261028`、`1920x1080`（阶段 3A、4 均为 ¥0.23/张，17–22 秒）。近景用单张 2D 空镜推演机位。坐沙发、上床等交互须写明「脱掉鞋履只穿袜子」。
-   - 在总镜头上核对防撞景矩阵，然后按模型拆分清单并用 `--estimate-only` 离线预估。[实扣与预算](../../../docs/SEEDREAM_CHARACTER_PIPELINE.md#模型实扣与耗时基准)
+   - 在总镜头上核对防撞景矩阵，然后按模型拆分清单，在 Studio 预估费用。[实扣与预算](../../../docs/SEEDREAM_CHARACTER_PIPELINE.md#模型实扣与耗时基准)
 3. **执行批产、断点续跑与单点返工**
-   - 每批显式指定模型，归档至各自目录。默认开启 `--resume`，跳过已合格或 `approved` 镜头。
-     ```bash
-     python tools/studio_gen.py --provider volcengine_seedream --model doubao-seedream-5-0-flash-260915 --batch daily_shots.json --out-dir path/to/daily_out
-     python tools/studio_gen.py --provider volcengine_seedream --model doubao-seedream-5-5-261028 --batch advanced_shots.json --out-dir path/to/advanced_out
-     ```
-   - 用原批次的模型、清单和目录，追加 `--only shot_02 --force` 单点返工。若凭证配置在自定义文件，所有命令追加同一个 `--config`。
-4. **一键重建归档视图与离线验图**：
-   ```bash
-   python tools/studio_gen.py --out-dir <assets_dir> --rebuild-archive --scan-assets
-   ```
-   将按 `shot_id` 输出 `validation_report.json`、带中文标签的 `contact_sheet.png`、单文件离线 `gallery.html` 验图画廊，并同步刷新保留自定义 `outfit` 与 `scene_tag` 的 `manifest.json`。
+   - 在 [Go Studio](../../../README.md#独立-core-http-服务) 选择「批次 JSON」，导入清单，为每批选择模型及独立输出目录。续跑前核对估价中的待产和跳过镜头。
+   - 从工坊成片预览选择要返工的镜头。需要无人值守 CLI、指定 `--only` 或输出独立离线 HTML 时，参见 [旧工具适用范围](../../../docs/GO_RUNTIME_AUDIT.md#仍有用途的-python-文件)。
+4. **归档验图与入库**：在 Studio 重建归档，核对 `validation_report.json`、`contact_sheet.png` 和画廊。对已配置角色，按 [Go 托管扫描](../../../docs/GO_RUNTIME_AUDIT.md#素材扫描与旧清单) 入库，保留已有的自定义 `outfit` 与 `scene_tag`。
 5. **生成 `events.json` 草案（含内心 OS 图文反差槽位）**：按 [references/events-and-inner-os.md](references/events-and-inner-os.md) 为特殊事件/彩蛋写入 `scene_tag` 与 `inner_os_contrast` / `prompt_hint`。
 
 ## 参考文档（自闭环）

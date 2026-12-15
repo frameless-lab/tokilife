@@ -46,8 +46,17 @@ var builtinSceneLabels = []struct {
 	Name string
 }{
 	{"living_room_afternoon", "客厅午后"},
-	{"study_desk_day", "书桌日间"},
+	{"study_desk_day", "书桌傍晚"},
 	{"bedroom_cozy_night", "卧室柔光"},
+}
+
+var builtinOutfitLabels = []struct {
+	ID   string
+	Name string
+}{
+	{"beige_coat_gray_skirt", "米色外套深灰长裙"},
+	{"dark_vest_light_skirt", "深色马甲浅色长裙"},
+	{"home_casual", "居家休闲风"},
 }
 
 // Options configures StudioServer construction.
@@ -484,7 +493,21 @@ func listBuiltinScenes() []map[string]any {
 	return out
 }
 
-func listBuiltinOutfits() []map[string]any { return []map[string]any{} }
+func listBuiltinOutfits() []map[string]any {
+	out := make([]map[string]any, 0, len(builtinOutfitLabels))
+	for _, outfit := range builtinOutfitLabels {
+		out = append(out, map[string]any{
+			"id":          outfit.ID,
+			"name":        outfit.Name,
+			"preview_url": fmt.Sprintf("/api/studio/outfits/%s/file", outfit.ID),
+		})
+	}
+	return out
+}
+
+func readBuiltinOutfit(id string) ([]byte, error) {
+	return webui.BuiltinOutfitsFS.ReadFile("builtin_outfits/" + id + ".webp")
+}
 
 // 3. GET /api/studio/bootstrap
 func (s *StudioServer) handleBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -950,7 +973,13 @@ func (s *StudioServer) handleBuiltinOutfits(w http.ResponseWriter, r *http.Reque
 
 // 17. GET /api/studio/outfits/{outfit_id}/file
 func (s *StudioServer) handleBuiltinOutfitFile(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotFound, "内置参考穿搭不存在")
+	data, err := readBuiltinOutfit(r.PathValue("outfit_id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "内置参考穿搭不存在")
+		return
+	}
+	w.Header().Set("Content-Type", "image/webp")
+	_, _ = w.Write(data)
 }
 
 // 18. POST /api/studio/refs/upload

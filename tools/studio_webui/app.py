@@ -155,7 +155,7 @@ def _focus_explorer_window_async(target: Path) -> None:
 BUILTIN_SCENES_DIR = Path(__file__).resolve().parent / "builtin_scenes"
 BUILTIN_SCENE_LABELS: dict[str, str] = {
     "living_room_afternoon": "客厅午后",
-    "study_desk_day": "书桌日间",
+    "study_desk_day": "书桌傍晚",
     "bedroom_cozy_night": "卧室柔光",
 }
 BUILTIN_SCENE_PREFIX = "builtin_scene:"

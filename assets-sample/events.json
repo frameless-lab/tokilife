@@ -1,0 +1,16 @@
+{
+  "max_daily_events": 2,
+  "events": [
+    {
+      "event_tag": "late_night_snack",
+      "display_name": "深夜偷吃夜宵",
+      "guests": [],
+      "allowed_rooms": ["home"],
+      "allowed_time_slots": ["late_night"],
+      "trigger_keywords": ["夜宵", "偷吃", "饿了", "鸡腿"],
+      "probability": 0.12,
+      "ttl_minutes": 35,
+      "prompt_hint": "她刚打开夜宵盒，举着鸡腿准备开吃。"
+    }
+  ]
+}

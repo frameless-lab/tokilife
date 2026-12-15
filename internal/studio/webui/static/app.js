@@ -404,7 +404,7 @@
   function builtinOutfitRef(outfit) {
     const isLocal = outfit.source === "local" && Boolean(outfit.path);
     return {
-      name: outfit.name + (isLocal ? "" : ".png"),
+      name: outfit.name,
       path: isLocal ? outfit.path : ("builtin_outfit:" + outfit.id),
       url: outfit.preview_url,
       outfitId: outfit.id,
@@ -441,8 +441,7 @@
 
   function allOutfitOptions() {
     const locals = (state.library?.outfits || []).map((o) => ({ ...o, source: "local" }));
-    const builtins = (state.builtinOutfits || []).map((o) => ({ ...o, source: "builtin" }));
-    return locals.length ? [...locals, ...builtins] : builtins;
+    return locals.length ? locals : (state.builtinOutfits || []).map((o) => ({ ...o, source: "builtin" }));
   }
 
   function isSceneStage(recipeId = state.activeStarterId) {

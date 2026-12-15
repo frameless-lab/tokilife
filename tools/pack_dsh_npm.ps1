@@ -7,7 +7,9 @@ param(
     [ValidatePattern('^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/?$')]
     [string]$Repository,
 
-    [string]$OutputDirectory = 'tmp/npm'
+    [string]$OutputDirectory = 'tmp/npm',
+
+    [switch]$WindowsZip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +20,11 @@ $archiveName = "$packageName-$Version.tgz"
 $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 if (Test-Path -LiteralPath (Join-Path $outputPath $archiveName)) {
     throw "Package already exists at $outputPath. Use a different version or output directory."
+}
+$zipName = "tokilife-v$Version-windows-amd64.zip"
+$zipPath = Join-Path $outputPath $zipName
+if ($WindowsZip -and (Test-Path -LiteralPath $zipPath)) {
+    throw "Windows ZIP already exists at $zipPath."
 }
 New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
 
@@ -41,6 +48,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repoRoot 'ASSETS_NOTICE') -Destination (Join-Path $stage 'docs')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'assets-sample') -Destination (Join-Path $stage 'assets-sample') -Recurse
 
     $manifest = Join-Path $stage 'package.json'
     $utf8 = [Text.UTF8Encoding]::new($false)
@@ -62,7 +70,7 @@ try {
     }
     [IO.File]::WriteAllText($manifest, ($package | ConvertTo-Json -Depth 30) + "`n", $utf8)
 
-    foreach ($file in @('client.js', 'cordis.patch.yml', 'config.example.yaml')) {
+    foreach ($file in @('client.js', 'cordis.patch.yml', 'config.example.yaml', 'README.md')) {
         $target = Join-Path $stage $file
         $text = [IO.File]::ReadAllText($target)
         if (-not $text.Contains($localName)) { throw "Expected bundle name missing in $file" }
@@ -83,14 +91,39 @@ try {
     $report = npm.cmd pack $stage --pack-destination $outputPath --ignore-scripts --json | Out-String | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'npm pack failed' }
     $bundlePatch = $package.dsh.bundle.patch -replace '^\./', ''
-    $requiredEntries = @('bin/tokilife.exe', $bundlePatch, 'client.js', 'LICENSE', 'docs/ASSETS_NOTICE')
+    $requiredEntries = @('bin/tokilife.exe', $bundlePatch, 'client.js', 'LICENSE', 'docs/ASSETS_NOTICE', 'assets-sample/manifest.json')
+    $albumPath = Join-Path $stage 'assets-sample/manifest.json'
+    $album = [IO.File]::ReadAllText($albumPath) | ConvertFrom-Json
+    $albumItems = @($album.items) + @($album.try_on_items) | Where-Object { $_ }
+    if (@($albumItems).Count -eq 0) { throw 'Starter album is empty' }
+    foreach ($item in $albumItems) {
+        $requiredEntries += 'assets-sample/' + $item.rel_path
+    }
     foreach ($entry in $requiredEntries) {
         if ($entry -notin $report.files.path) { throw "Missing from npm package: $entry" }
     }
     $archive = Join-Path $outputPath $report.filename
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText("$archive.sha256", "$hash  $($report.filename)`n", $utf8)
-    Get-Item -LiteralPath $archive, "$archive.sha256" | Select-Object FullName, Length
+    $artifacts = @($archive, "$archive.sha256")
+    if ($WindowsZip) {
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $stagedZip = Join-Path $stage $zipName
+        $zip = [IO.Compression.ZipFile]::Open($stagedZip, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in $report.files.path) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $zip, (Join-Path $stage $entry), "bundle/$entry", [IO.Compression.CompressionLevel]::Optimal)
+            }
+        } finally {
+            $zip.Dispose()
+        }
+        Move-Item -LiteralPath $stagedZip -Destination $zipPath
+        $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText("$zipPath.sha256", "$hash  $zipName`n", $utf8)
+        $artifacts += @($zipPath, "$zipPath.sha256")
+    }
+    Get-Item -LiteralPath $artifacts | Select-Object FullName, Length
 } finally {
     foreach ($key in $priorBuildEnv.Keys) {
         [Environment]::SetEnvironmentVariable($key, $priorBuildEnv[$key], 'Process')

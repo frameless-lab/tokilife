@@ -1,5 +1,7 @@
 # V1-002｜LifeEngine 独立 HTTP 服务实施报告
 
+本文记录 Python 服务阶段的实现。现行 Go 服务见 [启动说明](../README.md#独立-core-http-服务)。
+
 日期 2026-12-11（Asia/Shanghai）。独立 worktree 分支为 `feat/v1-002-core-http`，开发基线为 `5549d0a186eddca2908bc18e169f373c227332ca`。交付以该分支的待审工作区改动为准。V1-001 审计报告继续留在原工作区。
 
 ## 实施结果

@@ -21,6 +21,7 @@
     "src/**/*.js",
     "locale/*.json",
     "docs",
+    "assets-sample",
     "icon.svg",
     "config.example.yaml",
     "README.md",

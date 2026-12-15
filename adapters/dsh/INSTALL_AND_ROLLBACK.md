@@ -8,8 +8,8 @@
    > 请用 plugin_manager 的 install_bundle 安装我解压到「bundle 的完整路径」的 TokiLife 插件。
 
 3. 完全退出并重新打开 DSH。在「设置 → TokiLife」确认相册服务在线，在插件页确认一个 Host 和一个 Preset 组件。创建聊天时选「TokiLife 虚拟生活」。
-4. 首次安装会在用户主目录下的 `.tokilife` 初始化私有配置、凭据、`assets/` 和 `state/`。将安装包内 `assets-sample/` 的内容放进空图库，包含 `manifest.json`。从源码构建时使用仓库的 [assets-sample](../../assets-sample/)。已有相册应先备份，避免覆盖清单。导入后完全重启 DSH，也可以在 Studio 中使用「加入素材库」导入自己的成片。
-5. 发一句「想看看你现在的照片」或「试穿鼠尾草绿开衫」，确认文字和图片都能加载。样例图库使用现成图片，无需配置生图 Key。要自行制作，可在 Studio 的配方中选「导出制作单」，完成后加入素材库。自动记录新日常保持关闭，除非明确需要并确认计费。
+4. 首次安装会在用户主目录下的 `.tokilife` 初始化私有配置、凭据、`assets/` 和 `state/`。npm 和 Windows ZIP 的 `bundle/` 都包含 `assets-sample/`。首次启动且图库为空时，插件会自动导入 37 张图片和 `manifest.json`。已有相册继续使用原来的图库，也可以在 Studio 中使用「加入素材库」导入自己的成片。
+5. 发一句「想看看你现在的照片」或「试穿春日约会风」，确认文字和图片都能加载。样例图库使用现成图片，无需配置生图 Key。要自行制作，可在 Studio 的配方中选「导出制作单」，完成后加入素材库。自动记录新日常保持关闭，除非明确需要并确认计费。
 
 旧 DSH profile 使用固定的包名 `@local/dsh-feiyu-virtual-life`、Host ID `feiyu-virtual-life-host` 和 Preset 行 ID `preset-feiyu-life-poc`。识别现有安装或回滚时使用这些 ID，界面显示名为 TokiLife。
 
@@ -32,6 +32,7 @@ foreach ($file in $bundleFiles) {
 }
 Copy-Item -LiteralPath LICENSE -Destination $bundleDir
 Copy-Item -LiteralPath ASSETS_NOTICE -Destination (Join-Path $bundleDir "docs")
+Copy-Item -LiteralPath assets-sample -Destination $bundleDir -Recurse
 
 $env:CGO_ENABLED = "0"
 $exe = Join-Path $bundleDir "bin/tokilife.exe"

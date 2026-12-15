@@ -1,4 +1,6 @@
-# TokiLife Studio WebUI V1.0
+# 历史 Python Studio WebUI
+
+现行工坊由 [Go Studio](../../README.md#独立-core-http-服务) 提供。以下记录供旧环境排障。
 
 面向 `feiyu-virtual-life` 的轻量本地生图工坊 WebUI，基于 FastAPI + 原生 HTML/CSS/JS，零前端构建依赖，直接复用 `astrbot-native` 虚拟环境运行。
 
@@ -34,7 +36,7 @@ $env:NO_PROXY="ark.cn-beijing.volces.com,api.minimax.chat,127.0.0.1,localhost,::
 
 V1 的生图任务和自动拍照仍使用火山方舟。进入「配置管理 → 生图服务商」，点击「编辑」可管理内置密钥，点击「查看示例」或「添加第三方服务商」可预览 OpenAI 兼容、Gemini 和自定义 HTTP 三种接口格式。工坊进阶参数中的「第三方 API 预览」也可打开同一个面板。
 
-预览中的服务商名称、Base URL 和模型 ID 均为示例，密钥输入框禁用。切换示例只更新页面展示，不保存配置、不测试连接，也不会影响当前渠道、报价和续跑任务。Go 版内嵌的前端位于 [internal/studio/webui/static](../../internal/studio/webui/static/)，更新时与本目录的 `static/` 保持一致并重新构建程序。
+预览中的服务商名称、Base URL 和模型 ID 均为示例，密钥输入框禁用。切换示例只更新页面展示，不保存配置、不测试连接，也不会影响当前渠道、报价和续跑任务。现行发行版维护 [Go Studio 内嵌前端](../../internal/studio/webui/static/)。本目录的 `static/` 用于回放旧环境。
 
 - **驱动与渠道**。驱动负责请求协议、尺寸校验和报价。[`catalog.py`](catalog.py) 中的 `StudioChannel` 绑定驱动、凭证环境变量、超时下限、模型能力和阶段默认模型。相同协议的不同渠道应分配独立 ID，可用配置文件中的 `channels.<id>` 覆盖 `providers.<provider>` 的连接参数。生产入口使用 `DEFAULT_CHANNEL`。
 - **配方与界面**。[`presets.py`](presets.py) 维护参考图顺序、提示词和构图。仅绑定渠道支持的阶段，模型的参考图上限包含自动加入的画风锚。网页从 `/api/presets` 读取模型、透明底能力和配方报价，最终费用按实际任务重新计算。人民币与美元分别汇总。

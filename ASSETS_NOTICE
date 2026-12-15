@@ -1,36 +1,30 @@
 # TokiLife 素材出处与分发说明
 
-## 随仓样例相册
-
-`assets-sample/` 是面向安装和聊天出图验收的插画样例，示例角色 ID 为 `demo`。五个媒体文件均为 TokiLife 本轮绘制的原创几何插画，制作时只使用自绘图形和颜色。
-
-| 素材 | 用途 |
-| --- | --- |
-| `bedroom/day/casual_denim/desk_reading.png` | 白天书桌，翻开的书和咖啡 |
-| `bedroom/day/casual_denim/desk_bookmark.png` | 白天同一书桌的第二张样例 |
-| `home/evening/casual_denim/balcony_sunset.png` | 傍晚阳台及窗外 |
-| `bedroom/late_night/home_pajama/bedside_lamp.gif` | 深夜床头灯微动 |
-| `try_on/sample_sage_cardigan/mirror.png` | 镜前人台上的开衫，供试穿链路验收 |
-
-上述五件样例可随 TokiLife 发布包分发。清单和事件模板位于 `assets-sample/manifest.json` 和 `assets-sample/events.sample.json`。
-
 ## 大肥鱼社区二创
 
 大肥鱼为计划中的社区二创演示角色。鲸鱼娘原型「溟月」由上善无形创作，社区常见的 DeepSeek 女仆鲸鱼娘由 ZipZipPipe（B 站 UID 4168597）在此基础上二次设计。两位作者的公开声明均标注 CC BY-NC-SA 4.0。见[上善无形的形象原帖](https://www.bilibili.com/opus/1231977657712771073)、[ZipZipPipe 的作品说明](https://www.bilibili.com/list/4168597?bvid=BV1Hxah6BEw4&oid=117341761311745)和[形象使用声明](https://www.bilibili.com/opus/1247156596114456581)。
 
 该许可要求署名、非商业使用和改编后以相同许可共享。符合该许可的素材在分发时应保留两位作者的署名与来源链接，并标明本项目的改动。见 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
 
-本地相册成片、角色参考原图、服装参考和私人制作文件均留在仓外。发布具体成片、截图、实况 GIF 或插件展示图前，还需核对其实际使用的参考作品、贡献者及各自分发条件。ZipZipPipe 的作品页另有视频转载限制，形象声明只作为角色设计的来源与许可依据。
+原始角色参考图、服装参考原图和私人制作文件留在仓外。随安装包分发的是已转为 WebP 的 37 张成片，其来源与授权见下文。ZipZipPipe 的作品页另有视频转载限制，形象声明只作为角色设计的来源与许可依据。
 
 ## 穿搭参考
 
-[July LIB（新奥尔良泡椒鱼头）](https://julycreator.com/#license) 的服设按单件作品标注授权档位。对实际采用的服设，应记录对应作品页、授权档位及署名要求。现有公开样例使用项目自绘插画。
+[July LIB（新奥尔良泡椒鱼头）](https://julycreator.com/#license) 的服设按单件作品标注授权档位。对实际采用的服设，应记录对应作品页、授权档位及署名要求。随包样例涉及的穿搭参考已由项目维护者向相应 B 站发布者私信取得同意，授权记录由维护者保存；使用、替换或再分发样例时请遵守相应授权与署名要求。
+
+## 随包初始相册（2026-12-15）
+
+`assets-sample/` 现包含 37 张经审核的大肥鱼社区二创成片：31 张日常照片或单人事件，6 张角色试穿。图片已转为 WebP，并以原有素材 ID 登记在 `assets-sample/manifest.json`。这些成片由项目维护者使用火山方舟 API 与 GPT 生成，服装穿搭参考已私信取得相应 B 站发布者的同意；画面已由项目维护者审核通过。
+
+代码采用 MIT 许可。上述角色二创样例及穿搭参考受各自来源许可或授权约束；角色二创样例按 CC BY-NC-SA 4.0 分发，不自动适用 MIT。再次分发、商用或用于公开演示时，请保留相应署名、来源链接与许可说明。
 
 ## 项目内其他视觉文件
 
 - DSH `adapters/dsh/docs/preview.svg` 是仓内功能示意图，用项目绘制的矢量图形示意房间与聊天界面。
 - Studio 的默认画风锚有单独的制作来源说明，见 `.agents/skills/character-card-builder/assets/README.md`。
 - Studio 的当前 `static/moonlit-studio.png` 与 `static/seaside.png` 是本项目使用 Codex 内置 ImageGen 从文字新生成的两张主题图。提示分别为「3:2 横幅，午夜阁楼画室、木桌与琥珀色台灯、靛蓝窗和屋顶上方月亮，手绘动画背景」和「3:2 横幅，晴日海岸小径、浅色草与白墙、远处海崖和帆影，手绘动画背景」。两张均未使用输入图片，画面无人物、标志、文字或水印。
-- Studio 的当前 `builtin_scenes/` 三张空镜（午后客厅、日间书桌、柔光卧室）与 `builtin_outfits/` 三张穿搭图（开衫、针织裙、机能夹克）均为本项目绘制的几何示意。Go 与旧 Python 工作台中的对应图片字节一致。主题图和空镜会内嵌进 Go 二进制。
+- Studio 的 `builtin_scenes/` 三张空镜（午后客厅、傍晚书桌、柔光卧室）来自本地 `scene-cards/evergreen-home` 的既有 2D 空镜，缩放后内嵌进 Go 二进制。仓内 Go 与 Python 工作台的对应空镜字节一致。Python 工作台 `builtin_outfits/` 的三张穿搭图仍是项目绘制的几何示意。
+- 本地 Studio 参考包包括 `character-cards/dafeyu-universal/daily-outfits` 的 18 张穿搭参考、`scene-cards/evergreen-home` 的 24 张 2D 空镜，以及 `scene-cards/home-extension-v1/whitebox` 的 12 张白模机位。参考包单独打包，空镜按原尺寸转为 WebP，穿搭和白模保留原文件。
+- Go Studio 内置穿搭参考取自同一穿搭库的 14「米色外套深灰长裙」、15「深色马甲浅色长裙」和 12「居家休闲风」，制作了 WebP 版本供工坊选择。
 - 旧 Python 工作台的 `feiyu_studio.ico` 由项目代码已有的几何 F 形备用图样重新绘制，供系统托盘使用。
 - `docs/screenshots/` 下的两张 Studio 界面图来自新构建的本地空工作台，展示随仓主题图与软件界面。截图采用空相册和未配置生图服务的环境。

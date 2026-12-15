@@ -186,6 +186,50 @@ test('first launch creates stable private credentials and a shared Studio album'
   assert.equal(JSON.parse(fs.readFileSync(manifest)).items[0].id, 'keep')
 })
 
+test('first launch seeds packaged sample assets only into an empty gallery', t => {
+  const dir = fs.mkdtempSync(path.join(import.meta.dirname, 'first-run-samples-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const sampleDir = path.join(dir, 'sample-assets')
+  fs.mkdirSync(path.join(sampleDir, 'home', 'day', 'casual'), { recursive: true })
+  fs.writeFileSync(path.join(sampleDir, 'manifest.json'), JSON.stringify({
+    version: '1.0',
+    items: [{
+      id: 'sample',
+      rel_path: 'home/day/casual/desk.png',
+      media_type: 'image',
+      room: 'home',
+      time_slot: 'day',
+      outfit: 'casual',
+      scene_tag: 'desk',
+    }],
+  }))
+  fs.writeFileSync(path.join(sampleDir, 'home', 'day', 'casual', 'desk.png'), 'sample')
+  fs.writeFileSync(path.join(sampleDir, '.gitkeep'), '')
+
+  const root = path.join(dir, 'user-home')
+  const opts = firstRunConfig({}, root, sampleDir)
+  const { assetsRoot } = JSON.parse(fs.readFileSync(opts.credentialsFile, 'utf8'))
+  const manifest = path.join(assetsRoot, 'manifest.json')
+  assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).items[0].id, 'sample')
+  assert.equal(fs.readFileSync(path.join(assetsRoot, 'home', 'day', 'casual', 'desk.png'), 'utf8'), 'sample')
+  assert.equal(fs.existsSync(path.join(assetsRoot, '.gitkeep')), false)
+
+  // An existing, non-empty gallery is never replaced by the packaged samples.
+  fs.writeFileSync(manifest, '{"items":[{"id":"keep"}]}')
+  fs.writeFileSync(path.join(assetsRoot, 'home', 'day', 'casual', 'desk.png'), 'user')
+  firstRunConfig({}, root, sampleDir)
+  assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).items[0].id, 'keep')
+  assert.equal(fs.readFileSync(path.join(assetsRoot, 'home', 'day', 'casual', 'desk.png'), 'utf8'), 'user')
+
+  // A previous default install may have created an empty manifest before samples were shipped.
+  const upgradeRoot = path.join(dir, 'upgrade-home')
+  fs.mkdirSync(path.join(upgradeRoot, 'assets'), { recursive: true })
+  fs.writeFileSync(path.join(upgradeRoot, 'assets', 'manifest.json'), '{"version":"1.0","items":[]}')
+  const upgraded = firstRunConfig({}, upgradeRoot, sampleDir)
+  const upgradedRoot = JSON.parse(fs.readFileSync(upgraded.credentialsFile, 'utf8')).assetsRoot
+  assert.equal(JSON.parse(fs.readFileSync(path.join(upgradedRoot, 'manifest.json'), 'utf8')).items[0].id, 'sample')
+})
+
 // Exercise the actual embedded payment code against the Go API. Only estimates
 // are allowed here, and the dialog is cancelled before any job is submitted.
 async function checkPaymentDialog(origin, dir) {
@@ -194,7 +238,8 @@ async function checkPaymentDialog(origin, dir) {
   const presets = await (await fetch(origin + '/api/presets')).json()
   const recipe = presets.presets.find(item => item.id === 'fullbody_transparent')
   const ref = path.join(dir, 'ref.png')
-  fs.copyFileSync(path.resolve(import.meta.dirname, '../../../assets-sample/bedroom/day/casual_denim/desk_reading.png'), ref)
+  // A 32 × 32 PNG keeps the payment test independent of the starter album.
+  fs.writeFileSync(ref, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAK0lEQVR42u3NQQEAQAQAMK6RLMKofyX4bQWW1ROXXhwTCAQCgUAgEAgEWz5yBwE7SEwQywAAAABJRU5ErkJggg==', 'base64'))
   let lines
   const elements = {
     paymentDialog: {

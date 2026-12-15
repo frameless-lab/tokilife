@@ -36,7 +36,7 @@
 
 2026-12-11 的仓库基线 `93baa12` 已在[演进路线](OPEN_SOURCE_INSPIRATION_AND_ROADMAP.md)记录异步扩充相册与视觉质检。原路线以 V1.5 为规划节点，本次确认其为核心进阶体验，未重新指定发布版本。核心能力与默认是否开启付费调用是两个独立决定。
 
-已具备 [Seedream 接入](../core/image_gen/providers.py)、[Studio 用户发起的后台任务](../tools/studio_webui/app.py)、[Core 合并加载生成库](../service/media.py)及 [Core 异步补图引擎](../service/replenish.py)。现有生成库位于 `data_dir/generated/<character_id>/manifest.json`。2026-12-13 已落地阶段 1+2 端到端链路（缺图双分支判断、30 分钟防上头短窗护栏、后台单线程生图、格式/分辨率/dHash 去重质检原子入库与无需重启命中，以及 DSH/Studio 共享本机配置）；待完成真实火山 API 补拍闭环终验与多用户私有图可见范围隔离。
+现行 Go 版包括 [Seedream 接入](../internal/imagegen/providers.go)、[Studio 后台任务](../internal/studio/server.go)、[生成库合并加载](../internal/assets/manifest.go)和 [Core 异步补图引擎](../internal/replenish/manager.go)。生成库位于 `data_dir/generated/<character_id>/manifest.json`。2026-12-13 已落地阶段 1+2 端到端链路（缺图双分支判断、30 分钟防上头短窗护栏、后台单线程生图、格式/分辨率/dHash 去重质检原子入库与无需重启命中，以及 DSH/Studio 共享本机配置）；待完成真实火山 API 补拍闭环终验与多用户私有图可见范围隔离。
 
 ### 2026-12-14 实测附记：Flash 同步生图耗时评估
 

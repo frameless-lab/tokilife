@@ -138,6 +138,13 @@ func TestStudioConfirmedPlan(t *testing.T) {
 	if e := estimate(b); e["count"] != float64(1) || e["total_cny"] != 0.30 {
 		t.Fatal(e)
 	}
+	q["shot_id"] = "builtin-outfit-shot"
+	q["ref_images"] = []string{char, "builtin_outfit:beige_coat_gray_skirt"}
+	run(q, estimate(q), "builtin-outfit", "done")
+	images := (<-calls)["image"].([]any)
+	if len(images) != 3 || !strings.HasPrefix(images[1].(string), "data:image/webp;base64,") {
+		t.Fatal("builtin outfit was not sent as the second reference")
+	}
 }
 
 func TestInvalidPlans(t *testing.T) {

@@ -173,7 +173,23 @@ func TestStudioFullPipelineAndSharedCoreSync(t *testing.T) {
 	ofFileResp, _ := http.Get(studioTS.URL + "/api/studio/outfits/casual_cardigan/file")
 	_ = ofFileResp.Body.Close()
 	if ofFileResp.StatusCode != 404 {
-		t.Fatalf("builtin outfit file = %d, want 404 (outfit removed)", ofFileResp.StatusCode)
+		t.Fatalf("legacy builtin outfit file = %d, want 404", ofFileResp.StatusCode)
+	}
+	resp, body = doJSON(t, "GET", studioTS.URL+"/api/studio/outfits", nil, nil)
+	outfits, ok := body["outfits"].([]any)
+	if resp.StatusCode != 200 || !ok || len(outfits) != 3 {
+		t.Fatalf("builtin outfit list = %d %+v", resp.StatusCode, body)
+	}
+	for _, item := range outfits {
+		preview := item.(map[string]any)["preview_url"].(string)
+		of, err := http.Get(studioTS.URL + preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		of.Body.Close()
+		if of.StatusCode != 200 || of.Header.Get("Content-Type") != "image/webp" {
+			t.Fatalf("outfit preview %q = %d %s", preview, of.StatusCode, of.Header.Get("Content-Type"))
+		}
 	}
 
 	// 3. Settings save + library config + replenish config

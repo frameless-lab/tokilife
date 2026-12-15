@@ -10,6 +10,47 @@ const pluginDir = fileURLToPath(new URL('../', import.meta.url))
 const repo = path.resolve(pluginDir, '../..')
 const inRepo = fs.existsSync(path.join(repo, 'cmd', 'tokilife', 'main.go'))
 const binary = process.platform === 'win32' ? 'tokilife.exe' : 'tokilife'
+const SAMPLE_MEDIA_RE = /\.(?:png|jpe?g|webp|gif|bmp|avif)$/iu
+
+function containsMedia(dir) {
+  let entries
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return false }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (containsMedia(path.join(dir, entry.name))) return true
+    } else if (SAMPLE_MEDIA_RE.test(entry.name)) {
+      return true
+    }
+  }
+  return false
+}
+
+function manifestHasEntries(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return (Array.isArray(data.items) && data.items.length > 0) ||
+      (Array.isArray(data.try_on_items) && data.try_on_items.length > 0)
+  } catch {
+    // Preserve an unreadable or customized manifest instead of overwriting it.
+    return true
+  }
+}
+
+function seedSampleAlbum(assetsRoot, sampleDir) {
+  if (containsMedia(assetsRoot)) return
+  const manifestPath = path.join(assetsRoot, 'manifest.json')
+  if (fs.existsSync(manifestPath) && manifestHasEntries(manifestPath)) return
+  if (!fs.existsSync(path.join(sampleDir, 'manifest.json'))) return
+  try {
+    fs.cpSync(sampleDir, assetsRoot, {
+      recursive: true,
+      force: true,
+      filter: source => path.basename(source) !== '.gitkeep',
+    })
+  } catch {
+    // Core can still start with the empty gallery created below.
+  }
+}
 
 // A linked development checkout may deploy its binary outside the source tree.
 // Never discover executables next to user-selected credentials or asset folders.
@@ -36,7 +77,11 @@ export function localEndpoint(raw) {
 
 // Installed copies share one private profile between the Host and Preset.
 // Never replace an existing library, token, or explicit server configuration.
-export function firstRunConfig(raw = {}, root = path.join(os.homedir(), '.tokilife')) {
+export function firstRunConfig(
+  raw = {},
+  root = path.join(os.homedir(), '.tokilife'),
+  sampleDir = path.join(pluginDir, 'assets-sample'),
+) {
   if (raw.credentialsFile || raw.coreConfigPath || process.env.TOKILIFE_CONFIG ||
       raw.autoStartCore === false || (raw.authToken && !raw.authToken.startsWith('${credential:')) ||
       (raw.coreBaseUrl && raw.coreBaseUrl !== 'http://127.0.0.1:7866')) return raw
@@ -54,8 +99,10 @@ export function firstRunConfig(raw = {}, root = path.join(os.homedir(), '.tokili
       if (err.code !== 'EEXIST') throw err
     }
   }
+  const manifestPath = path.join(assetsRoot, 'manifest.json')
   if (!fs.existsSync(path.join(assetsRoot, 'album_manifest.json'))) {
-    create(path.join(assetsRoot, 'manifest.json'), { version: '1.0', items: [] })
+    seedSampleAlbum(assetsRoot, sampleDir)
+    create(manifestPath, { version: '1.0', items: [] })
   }
   create(coreConfigPath, {
     data_dir: './state',
