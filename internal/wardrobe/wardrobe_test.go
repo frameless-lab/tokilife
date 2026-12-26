@@ -93,11 +93,11 @@ func TestOccasionFilteringExclusionsAndUnknownGarment(t *testing.T) {
 	}
 }
 
-func TestTryOnFatigueAndFourthRejection(t *testing.T) {
+func TestTryOnLimitAndNoFatigueInference(t *testing.T) {
 	items := makeWardrobeFixtureItems()
 	cfg := EvalConfig{TryOnMinutes: 120, TryOnLimit: 3, DefaultCharacterID: "dafeyu"}
 	rng := rand.New(rand.NewSource(7))
-	st := map[string]any{"daily_outfit": "coat", "current_room": "home"}
+	st := map[string]any{}
 
 	for attempt := 1; attempt <= 3; attempt++ {
 		now := float64(1000 + attempt*60)
@@ -105,8 +105,11 @@ func TestTryOnFatigueAndFourthRejection(t *testing.T) {
 		if res["should_send_image"] != true {
 			t.Fatalf("attempt %d should send image: %+v", attempt, res)
 		}
-		if res["fatigue_level"] != attempt {
-			t.Errorf("attempt %d fatigue_level = %v, want %d", attempt, res["fatigue_level"], attempt)
+		if _, exists := res["fatigue_level"]; exists {
+			t.Fatalf("attempt %d must not expose fatigue_level (no emotion inference): %+v", attempt, res)
+		}
+		if res["prompt_context"] != "" {
+			t.Fatalf("attempt %d must not inject persona prompt: %+v", attempt, res)
 		}
 		RecordPreview(st, now, res["outfit_id"].(string), res["media_path"].(string), 120*60)
 	}
@@ -115,6 +118,9 @@ func TestTryOnFatigueAndFourthRejection(t *testing.T) {
 	res4 := Evaluate(st, items, "day", "try_on", "", "换一件看看", 1300, cfg, true, false, "", "", "dafeyu", rng)
 	if res4["should_send_image"] != false || res4["reason"] != "limit_reached" || res4["limit_reached"] != true {
 		t.Fatalf("expected 4th try_on to hit limit_reached, got %+v", res4)
+	}
+	if _, exists := res4["fatigue_level"]; exists {
+		t.Fatalf("limit result must not expose fatigue_level: %+v", res4)
 	}
 	if retry, ok := res4["retry_after_seconds"].(int); !ok || retry <= 0 {
 		t.Fatalf("expected positive retry_after_seconds, got %v", res4["retry_after_seconds"])

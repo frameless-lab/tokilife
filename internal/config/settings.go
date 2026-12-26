@@ -14,16 +14,43 @@ import (
 )
 
 const (
-	SeedreamProvider      = "volcengine_seedream"
-	KeyField              = "volcengine_api_key"
-	LibraryField          = "library_paths"
-	ReplenishField        = "async_replenish"
-	ActiveCharacterField  = "active_character_id"
-	CharactersField       = "characters"
-	DefaultCharacterID    = "dafeyu"
-	DefaultCharacterName  = "大肥鱼"
-	DefaultReplenishModel = "doubao-seedream-5-5-261028"
+	SeedreamProvider             = "volcengine_seedream"
+	KeyField                     = "volcengine_api_key"
+	LibraryField                 = "library_paths"
+	ReplenishField               = "async_replenish"
+	V2GenOverridesField          = "v2_generation_overrides"
+	ActiveCharacterField         = "active_character_id"
+	CharactersField              = "characters"
+	DefaultCharacterID           = "dafeyu"
+	DefaultCharacterName         = "大肥鱼"
+	DefaultReplenishModel        = "doubao-seedream-5-5-261028"
+	DefaultV2GenerationProfileID = "seedream_default"
+	DefaultV2GenerationBaseURL   = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
+	DefaultV2GenerationModel     = DefaultReplenishModel
+	DefaultV2GenerationAPIKeyEnv = "ARK_API_KEY"
+	DefaultV2GenerationUnitPrice = int64(2300)
+	DefaultV2GenerationTimeout   = 90
 )
+
+// GenerationChannelOverride holds optional runtime overrides stored in
+// .local_settings.json for a V2 generation channel profile (e.g. seedream_default).
+type GenerationChannelOverride struct {
+	BaseURL string `json:"base_url,omitempty"`
+	Model   string `json:"model,omitempty"`
+}
+
+// DefaultV2GenerationChannelSettings returns the canonical default Seedream
+// profile used by local bootstrap and legacy config fallback.
+func DefaultV2GenerationChannelSettings() V2GenerationChannelSettings {
+	return V2GenerationChannelSettings{
+		ProviderRef:    DefaultV2GenerationProfileID,
+		BaseURL:        DefaultV2GenerationBaseURL,
+		Model:          DefaultV2GenerationModel,
+		APIKeyEnv:      DefaultV2GenerationAPIKeyEnv,
+		UnitPriceUnits: DefaultV2GenerationUnitPrice,
+		TimeoutSeconds: DefaultV2GenerationTimeout,
+	}
+}
 
 // ReplenishPreset defines default bounds for a named replenishment frequency preset.
 type ReplenishPreset struct {
@@ -41,8 +68,30 @@ var ReplenishPresets = map[string]ReplenishPreset{
 
 // AllowedReplenishModels lists valid Seedream models for async replenishment.
 var AllowedReplenishModels = map[string]bool{
-	"doubao-seedream-5-5-261028":       true,
-	"doubao-seedream-5-0-flash-260915": true,
+	DefaultReplenishModel: true,
+}
+
+// IsDeprecatedFlashModel reports whether model refers to a retired Seedream
+// 5.0 Flash preset or model ID that must silently fall back to Seedream 5.5.
+func IsDeprecatedFlashModel(model string) bool {
+	low := strings.ToLower(strings.TrimSpace(model))
+	if low == "" {
+		return false
+	}
+	if low == "flash" || low == "5.0-flash" || low == "5-0-flash" || low == "seedream-5.0-flash" || low == "seedream-5-0-flash" {
+		return true
+	}
+	return strings.Contains(low, "seedream-5-0-flash") || strings.Contains(low, "seedream-5.0-flash")
+}
+
+// NormalizeGenerationModel silently falls back empty or retired Flash model
+// identifiers to DefaultV2GenerationModel while preserving custom non-Flash IDs.
+func NormalizeGenerationModel(model string) string {
+	trimmed := strings.TrimSpace(model)
+	if trimmed == "" || IsDeprecatedFlashModel(trimmed) {
+		return DefaultV2GenerationModel
+	}
+	return trimmed
 }
 
 // CharacterProfile stores per-character profile metadata in .local_settings.json.
@@ -365,6 +414,97 @@ func (s *LocalSettingsStore) SaveKey(key, channelID string) error {
 	return s.saveRawUnlocked(raw)
 }
 
+// EffectiveGenerationOverride reads optional base_url / model overrides for
+// providerRef from .local_settings.json. It never fails when the file does not
+// exist or when no overrides are configured.
+func (s *LocalSettingsStore) EffectiveGenerationOverride(providerRef string) (GenerationChannelOverride, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := s.loadRawUnlocked()
+	if err != nil {
+		return GenerationChannelOverride{}, err
+	}
+	ref := strings.TrimSpace(providerRef)
+	var ov GenerationChannelOverride
+	if ovRaw, ok := raw[V2GenOverridesField]; ok {
+		var m map[string]GenerationChannelOverride
+		if json.Unmarshal(ovRaw, &m) == nil && m != nil {
+			if entry, exists := m[ref]; exists {
+				ov.BaseURL = strings.TrimRight(strings.TrimSpace(entry.BaseURL), "/")
+				ov.Model = strings.TrimSpace(entry.Model)
+			}
+		}
+	}
+	if ref == DefaultV2GenerationProfileID {
+		if ov.BaseURL == "" {
+			if v, ok := raw["volcengine_base_url"]; ok {
+				var sVal string
+				if json.Unmarshal(v, &sVal) == nil {
+					ov.BaseURL = strings.TrimRight(strings.TrimSpace(sVal), "/")
+				}
+			}
+		}
+		if ov.Model == "" {
+			if v, ok := raw["volcengine_model"]; ok {
+				var sVal string
+				if json.Unmarshal(v, &sVal) == nil {
+					ov.Model = strings.TrimSpace(sVal)
+				}
+			}
+		}
+	}
+	if ov.Model != "" && IsDeprecatedFlashModel(ov.Model) {
+		ov.Model = DefaultV2GenerationModel
+	}
+	return ov, nil
+}
+
+// SaveGenerationOverride atomically saves or clears optional base_url / model
+// overrides for providerRef in .local_settings.json.
+func (s *LocalSettingsStore) SaveGenerationOverride(providerRef string, ov GenerationChannelOverride) error {
+	ref := strings.TrimSpace(providerRef)
+	if ref == "" {
+		ref = DefaultV2GenerationProfileID
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(ov.BaseURL), "/")
+	if baseURL != "" && !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+		return errors.New("接口地址须以 http:// 或 https:// 开头。")
+	}
+	model := strings.TrimSpace(ov.Model)
+	if IsDeprecatedFlashModel(model) {
+		model = DefaultV2GenerationModel
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := s.loadRawUnlocked()
+	if err != nil {
+		return err
+	}
+	m := make(map[string]GenerationChannelOverride)
+	if ovRaw, ok := raw[V2GenOverridesField]; ok {
+		_ = json.Unmarshal(ovRaw, &m)
+	}
+	if baseURL == "" && model == "" {
+		delete(m, ref)
+	} else {
+		m[ref] = GenerationChannelOverride{
+			BaseURL: baseURL,
+			Model:   model,
+		}
+	}
+	if len(m) == 0 {
+		delete(raw, V2GenOverridesField)
+	} else {
+		b, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		raw[V2GenOverridesField] = b
+	}
+	return s.saveRawUnlocked(raw)
+}
+
 // EffectiveCharactersState returns the active character ID and all stored profiles.
 func (s *LocalSettingsStore) EffectiveCharactersState(defaultCharacterID string) (CharactersState, error) {
 	s.mu.Lock()
@@ -625,6 +765,9 @@ func (s *LocalSettingsStore) SaveReplenishConfig(patch ReplenishConfigPatch, env
 	model := current.Model
 	if patch.Model != nil && strings.TrimSpace(*patch.Model) != "" {
 		model = strings.TrimSpace(*patch.Model)
+	}
+	if IsDeprecatedFlashModel(model) {
+		model = DefaultReplenishModel
 	}
 	if !AllowedReplenishModels[model] {
 		return ReplenishConfig{}, errors.New("不支持的异步补图模型。")

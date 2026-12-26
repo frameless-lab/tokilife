@@ -35,6 +35,51 @@ func filePreviewURL(path string) string {
 	return "/api/studio/file?" + q.Encode()
 }
 
+var localizedSceneNames = map[string]string{
+	"living_room_afternoon":       "客厅午后",
+	"study_desk_day":              "书桌傍晚",
+	"bedroom_cozy_night":          "卧室柔光",
+	"mirror_empty":                "全身镜空镜 · 日间",
+	"balcony_evening":             "阳台 · 傍晚",
+	"desk_evening":                "书桌 · 傍晚",
+	"kitchen_evening":             "厨房 · 傍晚",
+	"sofa_evening":                "客厅沙发 · 傍晚",
+	"cam07_bedroom_wide":          "卧室全景 · 深夜",
+	"cam08_bedroom_front":         "卧室正面 · 深夜",
+	"cam09_bedroom_bedside":       "卧室床边 · 深夜",
+	"cam13_balcony_rail":          "阳台栏杆 · 深夜",
+	"cam18_kitchen_dining":        "餐厨空间 · 深夜",
+	"entry_coat":                  "玄关衣帽架 · 深夜",
+	"entry_sofa":                  "玄关与沙发 · 深夜",
+	"entry_wide":                  "玄关全景 · 深夜",
+	"sofa_front":                  "客厅沙发正面 · 深夜",
+	"sofa_side":                   "客厅沙发侧面 · 深夜",
+	"cam07_bedroom_wide_color":    "白模 · 卧室全景",
+	"cam08_bedroom_front_color":   "白模 · 卧室正面",
+	"cam09_bedroom_bedside_color": "白模 · 卧室床边",
+	"cam10_bedroom_desk_color":    "白模 · 卧室书桌",
+	"cam11_balcony_wide_color":    "白模 · 阳台全景",
+	"cam12_balcony_seat_color":    "白模 · 阳台座椅",
+	"cam13_balcony_rail_color":    "白模 · 阳台栏杆",
+	"cam14_balcony_plants_color":  "白模 · 阳台绿植",
+	"cam15_kitchen_wide_color":    "白模 · 厨房全景",
+	"cam16_kitchen_stove_color":   "白模 · 厨房灶台",
+	"cam17_kitchen_sink_color":    "白模 · 厨房水槽",
+	"cam18_kitchen_dining_color":  "白模 · 餐厨空间",
+}
+
+func sceneDisplayName(stem string) string {
+	trimmed := strings.TrimSpace(stem)
+	if trimmed == "" {
+		return trimmed
+	}
+	key := strings.ToLower(strings.ReplaceAll(trimmed, " ", "_"))
+	if label, ok := localizedSceneNames[key]; ok {
+		return label
+	}
+	return trimmed
+}
+
 // ScanLibraryPayload returns the /api/studio/library payload matching Python's scan_local_library.
 func ScanLibraryPayload(paths config.LibraryPaths) map[string]any {
 	lib := replenish.ScanLocalLibrary(paths)
@@ -66,9 +111,10 @@ func ScanLibraryPayload(paths config.LibraryPaths) map[string]any {
 		if s.Category == "try_on" {
 			purpose = "try_on"
 		}
+		stem := strings.TrimSuffix(s.Name, filepath.Ext(s.Name))
 		scenes = append(scenes, map[string]any{
-			"id":          fmt.Sprintf("local_scene_%03d_%s", i, strings.TrimSuffix(s.Name, filepath.Ext(s.Name))),
-			"name":        strings.TrimSuffix(s.Name, filepath.Ext(s.Name)),
+			"id":          fmt.Sprintf("local_scene_%03d_%s", i, stem),
+			"name":        sceneDisplayName(stem),
 			"path":        s.Path,
 			"preview_url": filePreviewURL(s.Path),
 			"category":    s.Category,
@@ -94,9 +140,10 @@ func ScanLibraryPayload(paths config.LibraryPaths) map[string]any {
 				if err != nil {
 					continue
 				}
+				wbStem := strings.TrimSuffix(e.Name(), ext)
 				item := map[string]any{
-					"id":          fmt.Sprintf("local_wb_%03d_%s", i, strings.TrimSuffix(e.Name(), ext)),
-					"name":        strings.TrimSuffix(e.Name(), ext),
+					"id":          fmt.Sprintf("local_wb_%03d_%s", i, wbStem),
+					"name":        sceneDisplayName(wbStem),
 					"path":        abs,
 					"preview_url": filePreviewURL(abs),
 					"category":    "whitebox",

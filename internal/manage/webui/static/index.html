@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F5F5F7">
+  <meta name="color-scheme" content="light dark">
+  <meta name="tokilife-manage-csrf" content="{{CSRF}}">
+  <meta name="tokilife-manage-space" content="{{SPACE_ID}}">
+  <title>朝夕见相册中心 · TokiLife</title>
+  <link rel="icon" href="/manage/static/assets/tokilife.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/manage/static/styles.css?v={{ASSET_VERSION}}">
+  <script nonce="{{NONCE}}" src="/manage/static/theme.js?v={{ASSET_VERSION}}"></script>
+</head>
+<body>
+  <div class="app-shell" id="appShell" aria-label="朝夕见相册中心">
+    <!-- 左侧导航与底部系统设置 -->
+    <aside class="side" id="sidebar" aria-label="侧边导航">
+      <div class="side-brand">
+        <img src="/manage/static/assets/tokilife.svg" alt="TokiLife">
+        <div class="side-brand-text">
+          <b>TokiLife</b>
+          <small>· 朝夕见</small>
+        </div>
+      </div>
+
+      <nav class="side-nav" id="primaryNav" aria-label="相册中心主导航">
+        <button class="nav-item active" data-nav="albums" type="button" data-tour="nav-albums" aria-current="page" title="角色管理">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-4.5-4.5L9 18"/></svg>
+          <span class="nav-label">角色管理</span>
+        </button>
+        <button class="nav-item" data-nav="studio" type="button" data-tour="nav-studio" title="生图工坊">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/></svg>
+          <span class="nav-label">生图工坊</span>
+        </button>
+        <button class="nav-item" data-nav="access" type="button" data-tour="nav-access" title="聊天接入">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19l1-4.9A7.5 7.5 0 1 1 20 11.5z"/></svg>
+          <span class="nav-label">聊天接入</span>
+        </button>
+        <button class="nav-item" data-nav="settings" type="button" data-tour="nav-settings" title="相册策略">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          <span class="nav-label">相册策略</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="recycle" title="回收站">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+          <span class="nav-label">回收站</span><span id="binCount" class="nav-label badge" hidden></span>
+        </button>
+      </nav>
+
+      <div class="side-foot">
+        <button class="nav-item" id="navSystemBtn" data-nav="system" type="button" data-tour="nav-system" title="系统设置">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1z"/></svg>
+          <span class="nav-label">系统设置</span>
+        </button>
+        <small class="side-version">V1.2 · 控制台 V2</small>
+      </div>
+    </aside>
+
+    <div class="workspace" id="workspace">
+      <!-- 唯一顶栏：折叠 / 面包屑 / 在线状态 / 主题 / 上手进度 -->
+      <header class="top" id="appTop">
+        <button class="icon-btn" id="sidebarToggleBtn" type="button" aria-label="折叠或展开侧栏" title="折叠或展开侧栏" aria-expanded="true">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+        </button>
+        <span class="top-sep" aria-hidden="true"></span>
+        <div class="crumb">
+          <button class="crumb-btn" id="crumbCurrent" type="button">角色管理</button>
+          <span class="crumb-trail" id="crumbTrail"></span>
+        </div>
+        <span class="top-context" id="contextSummary">正在读取角色与相册…</span>
+        <div class="top-spacer"></div>
+
+        <button class="status-pill" id="authStatusBtn" type="button" title="正在读取本地服务状态">
+          <span class="status-dot"></span>
+          <span><span class="status-prefix">本地连接 </span><strong id="authStatusLabel">正在检查</strong></span>
+        </button>
+        <div class="seg" role="group" aria-label="切换界面主题">
+          <button class="theme-btn" data-theme-choice="light" type="button" title="晴空浅色" aria-label="晴空浅色" aria-pressed="false">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>
+          </button>
+          <button class="theme-btn" data-theme-choice="dark" type="button" title="月夜画室" aria-label="月夜画室" aria-pressed="true">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+          </button>
+        </div>
+        <button class="guide-pill" id="guideToggleBtn" type="button" aria-expanded="false" aria-controls="globalOnboarding">
+          <svg class="icon guide-pill-icon-star" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>
+          <svg class="icon guide-pill-icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+          <span class="guide-pill-label">上手进度</span>
+          <span class="guide-pill-progress" id="guideProgressPill">…</span>
+        </button>
+      </header>
+
+      <main class="main-wrap" id="mainWrap">
+        <div class="auth-banner" id="pendingBannerHost" hidden></div>
+        <div class="onboarding-shell" id="onboardingShell" hidden>
+          <section class="card onboarding-card" id="globalOnboarding" aria-label="4 步上手进度">
+            <div class="onboarding-head">
+              <div class="onboarding-head-left">
+                <div class="onboarding-title-line">
+                  <h2>4 步上手</h2>
+                  <span class="badge" id="onboardingStateBadge">完成一步亮一步</span>
+                </div>
+                <span class="hint">每完成一步，就会点亮一步。</span>
+              </div>
+              <div class="onboarding-progress-wrap">
+                <div class="onboarding-progress-track" aria-hidden="true">
+                  <div class="onboarding-progress-fill" id="onboardingProgressFill" style="width:0%"></div>
+                </div>
+                <span class="hint" id="onboardingProgressLabel">0/4</span>
+                <button class="btn ghost sm" id="tourRestartBtn" type="button" title="重新开始 5 步界面导览">导览</button>
+                <button class="btn ghost sm" id="onboardingCollapseBtn" type="button">收起</button>
+              </div>
+            </div>
+            <div class="onboarding-grid" id="onboardingGrid"></div>
+          </section>
+        </div>
+
+        <section class="view" id="view-albums" data-view="albums" data-max="characters"></section>
+        <section class="view" id="view-access" data-view="access" data-max="chat" hidden></section>
+        <section class="view" id="view-studio" data-view="studio" data-max="studio" hidden></section>
+        <section class="view" id="view-settings" data-view="settings" data-max="settings" hidden></section>
+        <section class="view" id="view-recycle" data-view="recycle" data-max="characters" hidden></section>
+        <section class="view" id="view-system" data-view="system" data-max="system" hidden></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 角色与回收站操作 -->
+  <div class="modal-backdrop hidden" id="lifeModal" role="dialog" aria-modal="true" aria-labelledby="lifeTitle">
+    <form class="modal-card" id="lifeForm">
+      <div class="modal-hd"><h3 id="lifeTitle"></h3><button class="modal-close" type="button" id="lifeClose" aria-label="关闭">×</button></div>
+      <div class="modal-bd">
+        <p id="lifeCopy"></p>
+        <label id="lifeField" class="field">角色名称<input id="lifeName" autocomplete="off" placeholder="输入角色名称"></label>
+        <p id="lifeError" role="alert"></p>
+      </div>
+      <div class="modal-ft"><button class="btn ghost" id="lifeCancel" type="button">取消</button><button type="submit" id="lifeSubmit" class="btn solid">确认</button></div>
+    </form>
+  </div>
+
+  <div class="modal-backdrop hidden" id="createAlbumModal" role="dialog" aria-modal="true" aria-labelledby="createAlbumTitle">
+    <div class="modal-card">
+      <div class="modal-hd">
+        <h3 id="createAlbumTitle">新建角色</h3>
+        <button class="modal-close" id="createAlbumCloseBtn" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-bd">
+        <form id="createAlbumForm" autocomplete="off">
+          <div class="field" id="createAlbumNameField">
+            <label for="createAlbumName">角色名称 <span class="req">*</span></label>
+            <input id="createAlbumName" type="text" maxlength="200" placeholder="例如：大肥鱼">
+            <p class="hint">仅新建角色视觉档案与独立相册，不会导入、修改或同步宿主人格、提示词、聊天记录与记忆。</p>
+          </div>
+          <div class="callout hidden" id="createAlbumContinueInfo"></div>
+          <div class="callout error hidden" id="createAlbumError"></div>
+        </form>
+      </div>
+      <div class="modal-ft">
+        <button class="btn ghost" id="createAlbumCancelBtn" type="button">取消</button>
+        <button class="btn solid" id="createAlbumSubmitBtn" type="button">创建角色</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导入单张照片 -->
+  <div class="modal-backdrop hidden" id="importPhotoModal" role="dialog" aria-modal="true" aria-labelledby="importPhotoTitle">
+    <div class="modal-card">
+      <div class="modal-hd">
+        <h3 id="importPhotoTitle">导入单张照片</h3>
+        <button class="modal-close" id="importPhotoCloseBtn" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-bd">
+        <form id="importPhotoForm" autocomplete="off">
+          <div class="field">
+            <label>选择图片文件 <span class="req">*</span></label>
+            <div class="dropzone" id="importDropzone" tabindex="0" role="button" aria-label="选择或拖入图片">
+              <input id="importPhotoInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+              <p><strong>点击选择图片</strong>，或把图片拖到这里</p>
+              <p class="hint">支持 PNG / JPEG / WebP / GIF，单张不超过 20 MB</p>
+            </div>
+            <div class="import-preview-box hidden" id="importPreviewBox">
+              <img id="importPreviewImg" alt="待导入照片预览">
+              <div>
+                <div class="hint" id="importPreviewMeta"></div>
+                <div class="page-actions">
+                  <button class="btn ghost sm" id="importReplaceBtn" type="button">更换图片</button>
+                  <button class="btn ghost sm" id="importRemoveBtn" type="button">移除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="field">
+            <label>照片用途</label>
+            <div class="radio-cards">
+              <label class="radio-card is-selected">
+                <input type="radio" name="importPurpose" value="daily" checked>
+                <div>
+                  <div class="radio-card-head">日常照片（聊天可见）</div>
+                  <p>存入相册后，聊天时角色可以按需看到并发送这张照片。</p>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div class="field">
+            <label for="importPhotoDesc">照片描述<span class="req">*</span></label>
+            <textarea id="importPhotoDesc" rows="3" maxlength="2000" placeholder="例如：海边浅蓝色针织开衫自拍，背景是午后海面，微笑看向镜头"></textarea>
+            <p class="hint">最多 2000 字；角色找照片时会参考这段描述，写清画面里有什么更容易被找到。</p>
+          </div>
+          <div class="callout error hidden" id="importPhotoError"></div>
+        </form>
+      </div>
+      <div class="modal-ft">
+        <button class="btn ghost" id="importPhotoCancelBtn" type="button">取消</button>
+        <button class="btn solid" id="importPhotoSubmitBtn" type="button">导入相册</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 策略二次确认 -->
+  <div class="modal-backdrop hidden" id="confirmSettingsModal" role="dialog" aria-modal="true" aria-labelledby="confirmSettingsTitle">
+    <div class="modal-card">
+      <div class="modal-hd">
+        <h3 id="confirmSettingsTitle">确认开启 / 提额</h3>
+        <button class="modal-close" id="confirmSettingsCloseBtn" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-bd">
+        <p id="confirmSettingsBody" class="muted"></p>
+        <div class="callout info" id="confirmSettingsList"></div>
+        <p class="hint">确认后策略会立即保存；如果期间有其他操作更新了策略，会帮你刷新最新内容并提示再次确认。</p>
+      </div>
+      <div class="modal-ft">
+        <button class="btn ghost" id="confirmSettingsCancelBtn" type="button">先不开启</button>
+        <button class="btn solid" id="confirmSettingsConfirmBtn" type="button">我已确认费用并继续</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 授权确认弹窗（打开后取消零写入） -->
+  <div class="modal-backdrop hidden" id="accessConfirmModal" role="dialog" aria-modal="true" aria-labelledby="accessConfirmTitle">
+    <div class="modal-card">
+      <div class="modal-hd">
+        <h3 id="accessConfirmTitle">确认聊天权限</h3>
+        <button class="modal-close" id="accessConfirmCloseBtn" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-bd">
+        <p id="accessConfirmBody" class="muted" style="white-space:pre-line;"></p>
+        <p class="hint">点击确认后立即生效；点击取消不会改动当前权限。</p>
+      </div>
+      <div class="modal-ft">
+        <button class="btn ghost" id="accessConfirmCancelBtn" type="button">取消</button>
+        <button class="btn solid" id="accessConfirmOkBtn" type="button">确认保存权限</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 旧版相册预览与安全导入 -->
+  <div class="modal-backdrop hidden" id="legacyImportModal" role="dialog" aria-modal="true" aria-labelledby="legacyImportTitle">
+    <div class="modal-card wide">
+      <div class="modal-hd">
+        <h3 id="legacyImportTitle">旧版相册预览与安全导入</h3>
+        <button class="modal-close" id="legacyImportCloseBtn" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-bd" id="legacyImportBody"></div>
+      <div class="modal-ft">
+        <button class="btn ghost" id="legacyImportCancelBtn" type="button">关闭</button>
+        <button class="btn solid" id="legacyImportConfirmBtn" type="button" disabled>确认安全导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- V12-041-C/D 角色包预览与确认导入 -->
+  <div class="modal-backdrop hidden" id="importPackModal" role="dialog" aria-modal="true" aria-labelledby="importPackTitle">
+    <div class="modal-card wide">
+      <div class="modal-hd">
+        <h3 id="importPackTitle">导入角色包</h3>
+        <button class="modal-close" id="importPackCloseBtn" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-bd">
+        <form id="importPackForm" autocomplete="off">
+          <div class="field">
+            <label for="importPackFileInput">选择角色包文件（.zip） <span class="req">*</span></label>
+            <div id="packPicker">
+              <input id="importPackFileInput" type="file" accept=".zip">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+                <path id="packUploadIcon" d="M12 16V3m-5 5 5-5 5 5M3 14v6h18v-6"/>
+                <path id="packZipIcon" class="hidden" d="M5 2h10l4 4v16H5zM10 2v3h2v3h-2v3h2v3m-3 0h4v4H9z"/>
+              </svg>
+              <span id="packFileName">尚未选择文件</span>
+              <span id="packFileState" role="status"></span>
+              <button type="button" id="packChoose" class="btn sm">选择文件</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="importPackTargetSelect">导入方式 / 目标相册（可选）</label>
+            <select id="importPackTargetSelect">
+              <option value="">导入为新角色</option>
+            </select>
+          </div>
+          <div class="pack-progress-box hidden" id="importPackProgress" role="status" aria-live="polite">
+            <div class="pack-progress-head">
+              <span class="tk-spinner" aria-hidden="true"></span>
+              <span id="importPackProgressText"></span>
+            </div>
+            <div class="pack-progress-track">
+              <div class="pack-progress-bar" id="importPackProgressBar"></div>
+            </div>
+          </div>
+          <div class="callout error hidden" id="importPackError"></div>
+          <div class="callout warn hidden" id="importPackBlocked"></div>
+          <div class="pack-blocked-actions hidden" id="importPackBlockedActions"></div>
+          <div class="callout info hidden" id="importPackWarnings"></div>
+          <div class="pack-preview-box hidden" id="importPackResult">
+            <img class="pack-preview-cover" id="importPackCoverImg" alt="角色包封面预览">
+            <div class="pack-preview-meta">
+              <h4 id="importPackDisplayName"></h4>
+              <div class="pack-preview-stats" id="importPackStats"></div>
+              <div class="pack-preview-mode" id="importPackModeGroup">
+                <label class="pack-mode-option">
+                  <input type="radio" name="importPackMode" id="importPackModeNew" value="new" checked>
+                  <span>导入为新角色</span>
+                </label>
+                <label class="pack-mode-option" id="importPackModeAppendLabel">
+                  <input type="radio" name="importPackMode" id="importPackModeAppend" value="append" disabled>
+                  <span>追加到所选相册</span>
+                </label>
+              </div>
+              <div class="field pack-new-name-field" id="importPackNewNameField">
+                <label for="importPackNewNameInput">新角色显示名</label>
+                <input id="importPackNewNameInput" type="text" maxlength="200" placeholder="请输入角色显示名">
+              </div>
+              <p class="hint" id="importPackExpiry"></p>
+            </div>
+          </div>
+          <section id="packGallery" class="hidden">
+            <h4>包内照片预览</h4>
+            <div id="packFilters" role="group" aria-label="照片用途"></div>
+            <div id="packGrid"></div>
+          </section>
+          <dialog id="packZoom" aria-labelledby="packCaption">
+            <button type="button" class="btn" id="packZoomClose" aria-label="关闭大图" autofocus>×</button>
+            <img id="packLarge" alt="">
+            <p id="packCaption"></p>
+          </dialog>
+          <div class="pack-outcome-box hidden" id="importPackOutcome">
+            <h4 id="importPackOutcomeTitle"></h4>
+            <div class="pack-preview-stats" id="importPackOutcomeStats"></div>
+            <p class="life-note" id="packCoverNote" hidden></p>
+            <ul class="pack-outcome-list hidden" id="importPackOutcomeList"></ul>
+            <div class="pack-outcome-actions" id="importPackOutcomeActions"></div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-ft">
+        <button class="btn ghost" id="importPackCancelBtn" type="button">取消</button>
+        <button class="btn solid" id="importPackConfirmBtn" type="button" disabled>确认导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 大图预览 -->
+  <div class="modal-backdrop hidden" id="lightboxModal" role="dialog" aria-modal="true" aria-labelledby="lightboxTitle">
+    <div class="modal-card wide">
+      <div class="modal-hd">
+        <h3 id="lightboxTitle">照片详情</h3>
+        <button class="modal-close" id="lightboxCloseBtn" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-bd">
+        <button class="photo-frame" id="photoZoomBtn" type="button" aria-label="放大查看照片">
+          <img id="lightboxImg" alt="">
+        </button>
+        <dialog id="photoZoom" aria-label="全屏查看照片">
+          <button id="photoZoomClose" type="button" aria-label="退出全屏" autofocus>×</button>
+          <img id="photoZoomImg" alt="">
+        </dialog>
+        <div class="page-actions" style="margin-top:12px;">
+          <span class="badge accent" id="lightboxBadge">日常照片</span>
+          <span class="hint" id="lightboxMeta"></span>
+        </div>
+        <p id="lightboxDesc" style="margin-top:8px;"></p>
+      </div>
+      <div class="modal-ft">
+        <span id="currentCover" class="badge" hidden>当前封面</span>
+        <button class="btn ghost" id="lightboxCover" type="button">设为角色封面</button>
+        <button class="btn danger" id="lightboxDeleteBtn" type="button">删除这张照片</button>
+        <button class="btn ghost" id="lightboxDismissBtn" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spotlight Tour（5 步交互式导览，非阻塞） -->
+  <div class="tour-click-mask hidden" id="tourClickMask"></div>
+  <div class="tour-spotlight hidden" id="tourSpotlight"></div>
+  <div class="tour-popover hidden" id="tourPopover" role="dialog" aria-modal="false" aria-labelledby="tourTitle">
+    <div class="tour-head">
+      <span class="tour-step-tag" id="tourStepTag">1/5</span>
+      <button class="modal-close" id="tourCloseBtn" type="button" aria-label="退出导览">×</button>
+    </div>
+    <h3 id="tourTitle"></h3>
+    <p id="tourDesc"></p>
+    <div class="tour-tip" id="tourTip"></div>
+    <div class="tour-foot">
+      <button class="btn ghost sm" id="tourSkipBtn" type="button">跳过导览</button>
+      <div class="page-actions" style="gap:8px;">
+        <button class="btn ghost sm" id="tourPrevBtn" type="button">上一步</button>
+        <button class="btn solid sm" id="tourNextBtn" type="button">下一步</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script nonce="{{NONCE}}" src="/manage/static/guide.js?v={{ASSET_VERSION}}"></script>
+  <script nonce="{{NONCE}}" src="/manage/static/app.js?v={{ASSET_VERSION}}"></script>
+</body>
+</html>

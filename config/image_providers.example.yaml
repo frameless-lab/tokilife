@@ -12,23 +12,20 @@
 default_provider: volcengine_seedream
 
 providers:
-  # 1. 火山方舟 Seedream（默认主推，支持多参考图 Data URI + 直连免代理 + 主动关闭 watermark）
-  # 2026-12 实测可用三主力型号（已剔除下线/停售型号）：
-  #   - doubao-seedream-5-0-flash-260915（默认联调/双人同框/2K 固定价主力）：
-  #       输出固定 ¥0.12/张，不按像素跳档；不支持多图透明底。
-  #   - doubao-seedream-5-0-pro-260628（日常批量生活照）：
-  #       <= 2.61M 第一档 ¥0.30/张，超 2.61M 像素跳升至 ¥0.60/张；不支持多图透明底。
-  #   - doubao-seedream-5-5-261028（旗舰角色卡与透明底立绘主力）：
-  #       标准 ¥0.23/张，开启透明底（transparent=true）¥0.30/张；
-  #       支持原生多图 RGBA 透明底（合法像素范围 [921600, 8294400]）。
+  # 1. 火山方舟 Seedream（默认唯一内置型号，支持多参考图 Data URI + 原生 RGBA 透明底 + 直连免代理 + 主动关闭 watermark）
+  #   - doubao-seedream-5-5-261028（Seedream 5.5 旗舰）：
+  #       按火山方舟公开刊例价实施「输入参考图 + 输出像素分档」阶梯估算：
+  #         * 输入参考图：每张 ¥0.05（input_images * ¥0.05）
+  #         * 输出像素分档（W × H）：<= 2,610,000 px 为 ¥0.13/张；<= 4,630,000 px 为 ¥0.23/张；> 4,630,000 px 为 ¥0.52/张
+  #       实际扣费以火山引擎费用中心账单（含套餐包/代金券/折扣）为准；进阶用户可在高级选项填写自定义模型 ID。
   volcengine_seedream:
     base_url: "https://ark.cn-beijing.volces.com/api/v3/images/generations"
-    model: "doubao-seedream-5-0-flash-260915"
+    model: "doubao-seedream-5-5-261028"
     api_key_env: "ARK_API_KEY"
     proxy_mode: "direct"
     response_format: "b64_json"
     watermark: false
-    unit_price_cny: 0.12
+    unit_price_cny: 0.13
     currency: "CNY"
     timeout_seconds: 180
 

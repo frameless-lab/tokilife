@@ -30,29 +30,48 @@ type LocalLibrary struct {
 	Scenes     []LocalRefItem
 }
 
-var tryOnTimeHints = []struct {
-	slot     string
-	keywords []string
-}{
-	{"late_night", []string{"late_night", "latenight", "midnight", "night", "深夜", "夜"}},
-	{"evening", []string{"evening", "dusk", "sunset", "傍晚", "黄昏"}},
-	{"day", []string{"daytime", "morning", "afternoon", "day", "日间", "白天"}},
+type tryOnTimeRule struct {
+	slot      string
+	substring string
+	re        *regexp.Regexp
 }
+
+var compiledTryOnTimeRules = func() []tryOnTimeRule {
+	groups := []struct {
+		slot     string
+		keywords []string
+	}{
+		{"late_night", []string{"late_night", "latenight", "midnight", "night", "深夜", "夜"}},
+		{"evening", []string{"evening", "dusk", "sunset", "傍晚", "黄昏"}},
+		{"day", []string{"daytime", "morning", "afternoon", "day", "日间", "白天"}},
+	}
+	var rules []tryOnTimeRule
+	for _, group := range groups {
+		for _, kw := range group.keywords {
+			if kw == "深夜" || kw == "傍晚" || kw == "黄昏" || kw == "日间" || kw == "白天" {
+				rules = append(rules, tryOnTimeRule{slot: group.slot, substring: kw})
+				continue
+			}
+			rules = append(rules, tryOnTimeRule{
+				slot: group.slot,
+				re:   regexp.MustCompile(`(?:^|[_\-\s])` + regexp.QuoteMeta(kw) + `(?:$|[_\-\s])`),
+			})
+		}
+	}
+	return rules
+}()
 
 func inferTryOnTimeSlot(stem string) string {
 	low := strings.ToLower(stem)
-	for _, group := range tryOnTimeHints {
-		for _, kw := range group.keywords {
-			if kw == "深夜" || kw == "傍晚" || kw == "黄昏" || kw == "日间" || kw == "白天" {
-				if strings.Contains(low, kw) {
-					return group.slot
-				}
-				continue
+	for _, rule := range compiledTryOnTimeRules {
+		if rule.substring != "" {
+			if strings.Contains(low, rule.substring) {
+				return rule.slot
 			}
-			re := regexp.MustCompile(`(?:^|[_\-\s])` + regexp.QuoteMeta(kw) + `(?:$|[_\-\s])`)
-			if re.MatchString(low) {
-				return group.slot
-			}
+			continue
+		}
+		if rule.re.MatchString(low) {
+			return rule.slot
 		}
 	}
 	return "any"

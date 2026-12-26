@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/frameless-lab/tokilife/internal/config"
 	"github.com/frameless-lab/tokilife/internal/media"
 	"github.com/frameless-lab/tokilife/internal/studio/webui"
 )
@@ -53,6 +56,41 @@ type refThumbIndex struct {
 	Scenes  []refThumbScene  `json:"scenes"`
 }
 
+const (
+	defaultRefPackDownloadTimeout  = 3 * time.Minute
+	defaultRefPackMaxDownloadBytes = 256 << 20 // 256 MiB
+	defaultRefPackMaxZipEntries    = 500
+	defaultRefPackMaxEntryBytes    = 25 << 20  // 25 MiB per extracted file
+	defaultRefPackMaxTotalBytes    = 512 << 20 // 512 MiB total extracted size
+)
+
+type refPackLimits struct {
+	DownloadTimeout  time.Duration
+	MaxDownloadBytes int64
+	MaxZipEntries    int
+	MaxEntryBytes    int64
+	MaxTotalBytes    int64
+}
+
+func (l refPackLimits) effective() refPackLimits {
+	if l.DownloadTimeout <= 0 {
+		l.DownloadTimeout = defaultRefPackDownloadTimeout
+	}
+	if l.MaxDownloadBytes <= 0 {
+		l.MaxDownloadBytes = defaultRefPackMaxDownloadBytes
+	}
+	if l.MaxZipEntries <= 0 {
+		l.MaxZipEntries = defaultRefPackMaxZipEntries
+	}
+	if l.MaxEntryBytes <= 0 {
+		l.MaxEntryBytes = defaultRefPackMaxEntryBytes
+	}
+	if l.MaxTotalBytes <= 0 {
+		l.MaxTotalBytes = defaultRefPackMaxTotalBytes
+	}
+	return l
+}
+
 type refPackState struct {
 	mu              sync.Mutex
 	Status          string `json:"status"` // idle | downloading | extracting | ready | error
@@ -64,6 +102,14 @@ type refPackState struct {
 	Error           string `json:"error"`
 	OutfitsImported int    `json:"outfits_imported"`
 	ScenesImported  int    `json:"scenes_imported"`
+	limits          refPackLimits
+}
+
+func (s *StudioServer) refPackEffectiveLimits() refPackLimits {
+	s.refPack.mu.Lock()
+	lim := s.refPack.limits
+	s.refPack.mu.Unlock()
+	return lim.effective()
 }
 
 func loadRefThumbIndex() (refThumbIndex, error) {
@@ -142,20 +188,69 @@ func (s *StudioServer) refPackTargetDir() string {
 	return filepath.Join(s.workPath(""), "references")
 }
 
+// Verify mounted originals, including whitebox cameras, independently of library counts.
+func verifyRefImages(roots map[string]string, manifest map[string]string, want string) ([]byte, bool) {
+	var selected []byte
+	for rel, digest := range manifest {
+		category, name, _ := strings.Cut(rel, "/")
+		root := roots[category]
+		if root == "" {
+			return nil, false
+		}
+		f, err := os.Open(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			return nil, false
+		}
+		h := sha256.New()
+		var buf bytes.Buffer
+		var dst io.Writer = h
+		if rel == want {
+			dst = io.MultiWriter(h, &buf)
+		}
+		_, err = io.Copy(dst, io.LimitReader(f, 64<<20))
+		f.Close()
+		if err != nil || fmt.Sprintf("%x", h.Sum(nil)) != digest {
+			return nil, false
+		}
+		if rel == want {
+			selected = buf.Bytes()
+		}
+	}
+	return selected, want == "" || selected != nil
+}
+
+func (s *StudioServer) verifiedRefPack(want string) ([]byte, bool) {
+	p, _ := s.settings.EffectiveLibraryPaths()
+	return verifyMountedPack(p, want)
+}
+
+// ReferencePackReady checks the same mounted originals for the settings page.
+func ReferencePackReady(p config.LibraryPaths) bool { _, ok := verifyMountedPack(p, ""); return ok }
+
+func verifyMountedPack(p config.LibraryPaths, want string) ([]byte, bool) {
+	return verifyRefImages(map[string]string{"outfits": p.OutfitsDir, "scenes": p.ScenesDir, "whitebox": p.WhiteboxDir}, refOriginals, want)
+}
+
+func (s *StudioServer) handleRefOriginal(w http.ResponseWriter, r *http.Request) {
+	rel := r.URL.Query().Get("path")
+	w.Header().Set("Cache-Control", "no-store")
+	if refOriginals[rel] != "" {
+		if data, ok := s.verifiedRefPack(rel); ok {
+			http.ServeContent(w, r, rel, time.Time{}, bytes.NewReader(data))
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
 func (s *StudioServer) refPackStatusPayload() map[string]any {
 	cfg := loadRefPackConfig()
-	lib := s.libraryPayload()
-	scenesCount := 0
-	outfitsCount := 0
-	if counts, ok := lib["counts"].(map[string]int); ok {
-		scenesCount = counts["scenes"]
-		outfitsCount = counts["outfits"]
-	}
-	libReady := scenesCount >= 24 && outfitsCount >= 18
+	_, libReady := s.verifiedRefPack("")
 
 	s.refPack.mu.Lock()
 	defer s.refPack.mu.Unlock()
 	status := s.refPack.Status
+
 	if status == "" {
 		if libReady {
 			status = "ready"
@@ -257,9 +352,16 @@ func (s *StudioServer) handleRefPackDownload(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	s.jobsMu.Lock()
+	if s.closed {
+		s.jobsMu.Unlock()
+		writeError(w, http.StatusServiceUnavailable, "Studio 服务正在关闭，无法开始下载。")
+		return
+	}
 	s.refPack.mu.Lock()
 	if s.refPack.Status == "downloading" || s.refPack.Status == "extracting" {
 		s.refPack.mu.Unlock()
+		s.jobsMu.Unlock()
 		writeJSON(w, http.StatusOK, s.refPackStatusPayload())
 		return
 	}
@@ -269,11 +371,24 @@ func (s *StudioServer) handleRefPackDownload(w http.ResponseWriter, r *http.Requ
 	s.refPack.Progress = 0
 	s.refPack.Error = ""
 	s.refPack.SourceUsed = ""
+	s.refPack.OutfitsImported, s.refPack.ScenesImported = 0, 0
 	s.refPack.mu.Unlock()
 
 	s.jobsWG.Add(1)
+	s.jobsMu.Unlock()
 	go func() {
 		defer s.jobsWG.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				if s.logger != nil {
+					s.logger.Error("studio refpack download panic", "panic", r, "stack", string(debug.Stack()))
+				}
+				s.refPack.mu.Lock()
+				s.refPack.Status = "error"
+				s.refPack.Error = "下载任务发生内部异常"
+				s.refPack.mu.Unlock()
+			}
+		}()
 		s.runRefPackDownload(s.jobsCtx, urls, cfg.ExpectedBytes)
 	}()
 
@@ -281,9 +396,10 @@ func (s *StudioServer) handleRefPackDownload(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *StudioServer) runRefPackDownload(ctx context.Context, urls []string, expectedBytes int64) {
+	limits := s.refPackEffectiveLimits()
 	client := s.httpClient
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Minute}
+		client = &http.Client{Timeout: limits.DownloadTimeout}
 	}
 	var lastErr error
 	for _, u := range urls {
@@ -299,7 +415,7 @@ func (s *StudioServer) runRefPackDownload(ctx context.Context, urls []string, ex
 		s.refPack.SourceUsed = u
 		s.refPack.mu.Unlock()
 
-		tmpZip, err := s.downloadZipWithValidation(ctx, client, u, expectedBytes)
+		tmpZip, err := s.downloadZipWithValidation(ctx, client, u, expectedBytes, limits)
 		if err != nil {
 			lastErr = err
 			continue
@@ -336,8 +452,11 @@ func (s *StudioServer) runRefPackDownload(ctx context.Context, urls []string, ex
 	s.refPack.mu.Unlock()
 }
 
-func (s *StudioServer) downloadZipWithValidation(ctx context.Context, client *http.Client, urlStr string, expectedBytes int64) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
+func (s *StudioServer) downloadZipWithValidation(ctx context.Context, client *http.Client, urlStr string, expectedBytes int64, limits refPackLimits) (string, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, limits.DownloadTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, urlStr, nil)
 	if err != nil {
 		return "", fmt.Errorf("无效的下载地址: %w", err)
 	}
@@ -354,12 +473,21 @@ func (s *StudioServer) downloadZipWithValidation(ctx context.Context, client *ht
 	if strings.Contains(ct, "text/html") || strings.Contains(ct, "application/json") || strings.Contains(ct, "text/plain") {
 		return "", fmt.Errorf("下载源返回了网页或文本（%s）而非 ZIP 文件，可能触发了登录或防盗链跳转", ct)
 	}
+	if resp.ContentLength > limits.MaxDownloadBytes {
+		return "", fmt.Errorf("下载内容体积超限（%d 字节，上限 %d 字节）", resp.ContentLength, limits.MaxDownloadBytes)
+	}
+
+	// Wrap body with limit+1 so oversized streams are explicitly rejected rather than silently truncated.
+	limitedBody := io.LimitReader(resp.Body, limits.MaxDownloadBytes+1)
 
 	// Read first 4 bytes to verify ZIP magic header PK\x03\x04 before buffering the whole file.
 	magic := make([]byte, 4)
-	n, err := io.ReadFull(resp.Body, magic)
+	n, err := io.ReadFull(limitedBody, magic)
 	if err != nil || n < 4 || !bytes.Equal(magic, []byte{0x50, 0x4b, 0x03, 0x04}) {
 		return "", errors.New("下载内容校验失败：文件头不是有效的 ZIP 归档（可能返回了错误页面）")
+	}
+	if int64(n) > limits.MaxDownloadBytes {
+		return "", fmt.Errorf("下载内容超过体积上限（最大 %d 字节）", limits.MaxDownloadBytes)
 	}
 
 	total := resp.ContentLength
@@ -374,8 +502,10 @@ func (s *StudioServer) downloadZipWithValidation(ctx context.Context, client *ht
 	}
 	s.refPack.mu.Unlock()
 
-	tmpDir := s.refPackTargetDir()
-	_ = os.MkdirAll(tmpDir, 0o755)
+	tmpDir, err := s.ensureSafeRefPackTargetDir()
+	if err != nil {
+		return "", fmt.Errorf("参考库目标目录不可用: %w", err)
+	}
 	tmpFile, err := os.CreateTemp(tmpDir, ".tokilife-refpack-*.zip")
 	if err != nil {
 		return "", fmt.Errorf("无法创建临时文件: %w", err)
@@ -395,12 +525,15 @@ func (s *StudioServer) downloadZipWithValidation(ctx context.Context, client *ht
 	buf := make([]byte, 64*1024)
 	downloaded := int64(n)
 	for {
-		nr, rerr := resp.Body.Read(buf)
+		nr, rerr := limitedBody.Read(buf)
 		if nr > 0 {
+			downloaded += int64(nr)
+			if downloaded > limits.MaxDownloadBytes {
+				return "", fmt.Errorf("下载内容超过体积上限（最大 %d 字节）", limits.MaxDownloadBytes)
+			}
 			if _, werr := tmpFile.Write(buf[:nr]); werr != nil {
 				return "", werr
 			}
-			downloaded += int64(nr)
 			s.refPack.mu.Lock()
 			s.refPack.DownloadedBytes = downloaded
 			if total > 0 {
@@ -465,9 +598,9 @@ func (s *StudioServer) handleRefPackImport(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	tmpDir := s.refPackTargetDir()
-	if mkErr := os.MkdirAll(tmpDir, 0o755); mkErr != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("无法创建参考库目录: %v", mkErr))
+	tmpDir, err := s.ensureSafeRefPackTargetDir()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("参考库目标目录不安全: %v", err))
 		return
 	}
 	tmpFile, err := os.CreateTemp(tmpDir, ".tokilife-import-*.zip")
@@ -496,6 +629,8 @@ func (s *StudioServer) handleRefPackImport(w http.ResponseWriter, r *http.Reques
 	s.refPack.mu.Lock()
 	s.refPack.Status = "extracting"
 	s.refPack.Error = ""
+	s.refPack.DownloadedBytes, s.refPack.Progress = 0, 0
+	s.refPack.OutfitsImported, s.refPack.ScenesImported = 0, 0
 	s.refPack.SourceUsed = "local_zip:" + safeFilename(fileName)
 	s.refPack.mu.Unlock()
 
@@ -511,7 +646,7 @@ func (s *StudioServer) handleRefPackImport(w http.ResponseWriter, r *http.Reques
 
 	s.refPack.mu.Lock()
 	s.refPack.Status = "ready"
-	s.refPack.Progress = 100
+	s.refPack.Progress = 0
 	s.refPack.TargetDir = targetDir
 	s.refPack.OutfitsImported = outfitsCnt
 	s.refPack.ScenesImported = scenesCnt
@@ -523,74 +658,164 @@ func (s *StudioServer) handleRefPackImport(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (s *StudioServer) ensureSafeRefPackTargetDir() (string, error) {
+	workRoot := s.workPath("")
+	if err := os.MkdirAll(workRoot, 0o755); err != nil {
+		return "", fmt.Errorf("无法创建工作目录: %w", err)
+	}
+	targetDir, err := media.UnlinkedPath(workRoot, "references")
+	if err != nil {
+		return "", fmt.Errorf("参考库目录包含不允许的符号链接或重解析点: %w", err)
+	}
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return "", fmt.Errorf("无法创建参考库目录: %w", err)
+	}
+	// Re-verify after MkdirAll so any pre-existing junction/symlink is caught.
+	targetDir, err = media.UnlinkedPath(workRoot, "references")
+	if err != nil {
+		return "", fmt.Errorf("参考库目录包含不允许的符号链接或重解析点: %w", err)
+	}
+	return filepath.Clean(targetDir), nil
+}
+
+func sanitizeRefPackZipEntryName(raw string) ([]string, bool, error) {
+	if raw == "" || strings.ContainsAny(raw, "\\\x00:") {
+		return nil, false, fmt.Errorf("检测到非法归档路径: %s", raw)
+	}
+	if strings.HasPrefix(raw, "/") {
+		return nil, false, fmt.Errorf("检测到非法归档路径: %s", raw)
+	}
+	trimmed := strings.TrimPrefix(raw, "./")
+	isDir := strings.HasSuffix(trimmed, "/")
+	trimmed = strings.TrimSuffix(trimmed, "/")
+	if trimmed == "" {
+		return nil, true, nil
+	}
+	parts := strings.Split(trimmed, "/")
+	cleanParts := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." || strings.ContainsAny(part, "\\\x00:") {
+			return nil, false, fmt.Errorf("检测到非法归档路径: %s", raw)
+		}
+		cleanParts = append(cleanParts, part)
+	}
+	return cleanParts, isDir, nil
+}
+
 func (s *StudioServer) extractAndMountRefPack(zipPath string) (outfitsCount int, scenesCount int, targetDir string, err error) {
+	limits := s.refPackEffectiveLimits()
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("ZIP 归档已损坏或无法打开: %w", err)
 	}
 	defer func() { _ = zr.Close() }()
 
-	// Detect optional single top-level wrapper folder (e.g., tokilife-studio-references/outfits/...).
-	prefix := ""
-	hasDirect := false
+	if len(zr.File) > limits.MaxZipEntries {
+		return 0, 0, "", fmt.Errorf("ZIP 条目数量超过上限（%d > %d）", len(zr.File), limits.MaxZipEntries)
+	}
+
+	// Pre-validate every entry for symlinks and Zip Slip before detecting prefix or extracting.
+	type parsedEntry struct {
+		zf    *zip.File
+		parts []string
+		isDir bool
+	}
+	parsed := make([]parsedEntry, 0, len(zr.File))
 	for _, zf := range zr.File {
-		norm := strings.TrimPrefix(filepath.ToSlash(zf.Name), "./")
-		if strings.HasPrefix(norm, "outfits/") || strings.HasPrefix(norm, "scenes/") {
+		if zf.Mode()&os.ModeSymlink != 0 {
+			return 0, 0, "", fmt.Errorf("归档包含不允许的符号链接条目: %s", zf.Name)
+		}
+		parts, isDir, perr := sanitizeRefPackZipEntryName(zf.Name)
+		if perr != nil {
+			return 0, 0, "", perr
+		}
+		if zf.FileInfo().IsDir() {
+			isDir = true
+		}
+		parsed = append(parsed, parsedEntry{zf: zf, parts: parts, isDir: isDir})
+	}
+
+	// Detect optional single top-level wrapper folder (e.g., tokilife-studio-references/outfits/...).
+	wrapper := ""
+	hasDirect := false
+	for _, pe := range parsed {
+		if len(pe.parts) >= 2 && (pe.parts[0] == "outfits" || pe.parts[0] == "scenes") {
 			hasDirect = true
 			break
 		}
 	}
 	if !hasDirect {
-		for _, zf := range zr.File {
-			norm := strings.TrimPrefix(filepath.ToSlash(zf.Name), "./")
-			parts := strings.Split(norm, "/")
-			if len(parts) >= 3 && (parts[1] == "outfits" || parts[1] == "scenes") {
-				prefix = parts[0] + "/"
+		for _, pe := range parsed {
+			if len(pe.parts) >= 3 && (pe.parts[1] == "outfits" || pe.parts[1] == "scenes") {
+				wrapper = pe.parts[0]
 				break
 			}
 		}
 	}
 
-	targetDir = s.refPackTargetDir()
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return 0, 0, "", fmt.Errorf("无法创建参考库目录: %w", err)
+	cleanTarget, err := s.ensureSafeRefPackTargetDir()
+	if err != nil {
+		return 0, 0, "", err
 	}
-	cleanTarget := filepath.Clean(targetDir)
 
-	for _, zf := range zr.File {
-		if zf.FileInfo().IsDir() {
+	var totalExtracted int64
+	for _, pe := range parsed {
+		if pe.isDir {
 			continue
 		}
-		norm := strings.TrimPrefix(filepath.ToSlash(zf.Name), "./")
-		if prefix != "" {
-			if !strings.HasPrefix(norm, prefix) {
+		parts := pe.parts
+		if wrapper != "" {
+			if len(parts) < 2 || parts[0] != wrapper {
 				continue
 			}
-			norm = strings.TrimPrefix(norm, prefix)
+			parts = parts[1:]
 		}
-		if norm == "" || strings.Contains(norm, "..") {
+		if len(parts) == 0 {
 			continue
 		}
-		destPath := filepath.Clean(filepath.Join(cleanTarget, filepath.FromSlash(norm)))
-		if !strings.HasPrefix(destPath, cleanTarget+string(filepath.Separator)) {
-			return 0, 0, "", fmt.Errorf("检测到非法归档路径: %s", zf.Name)
+
+		// Reject symlinks/junctions anywhere along the target path or its parent chain.
+		destPath, uerr := media.UnlinkedPath(cleanTarget, parts...)
+		if uerr != nil {
+			return 0, 0, "", fmt.Errorf("目标路径不安全或包含符号链接/重解析点 (%s): %w", pe.zf.Name, uerr)
 		}
-		if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
-			return 0, 0, "", err
+		if pe.zf.UncompressedSize64 > uint64(limits.MaxEntryBytes) {
+			return 0, 0, "", fmt.Errorf("归档单文件解压体积超过上限（%s: %d > %d 字节）", pe.zf.Name, pe.zf.UncompressedSize64, limits.MaxEntryBytes)
 		}
-		rc, err := zf.Open()
-		if err != nil {
-			return 0, 0, "", err
+
+		rc, oerr := pe.zf.Open()
+		if oerr != nil {
+			return 0, 0, "", oerr
 		}
-		data, rerr := io.ReadAll(rc)
+		data, rerr := io.ReadAll(io.LimitReader(rc, limits.MaxEntryBytes+1))
 		_ = rc.Close()
 		if rerr != nil {
 			return 0, 0, "", rerr
+		}
+		if int64(len(data)) > limits.MaxEntryBytes {
+			return 0, 0, "", fmt.Errorf("归档单文件实际解压体积超过上限（%s > %d 字节）", pe.zf.Name, limits.MaxEntryBytes)
+		}
+		totalExtracted += int64(len(data))
+		if totalExtracted > limits.MaxTotalBytes {
+			return 0, 0, "", fmt.Errorf("归档累计解压体积超过上限（> %d 字节）", limits.MaxTotalBytes)
+		}
+
+		if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+			return 0, 0, "", err
+		}
+		// Re-check after MkdirAll before writing to prevent writing through symlinks/junctions.
+		destPath, uerr = media.UnlinkedPath(cleanTarget, parts...)
+		if uerr != nil {
+			return 0, 0, "", fmt.Errorf("目标路径不安全或包含符号链接/重解析点 (%s): %w", pe.zf.Name, uerr)
 		}
 		if err := media.WriteBytesAtomic(destPath, data); err != nil {
 			return 0, 0, "", err
 		}
 
+		norm := strings.Join(parts, "/")
 		ext := strings.ToLower(filepath.Ext(norm))
 		if _, isImg := media.SupportedImageTypes[ext]; isImg {
 			if strings.HasPrefix(norm, "outfits/") {

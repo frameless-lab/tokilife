@@ -214,3 +214,12 @@ func InferSceneTag(defaultTag string, texts ...string) string {
 	}
 	return defaultTag
 }
+
+// GapKey builds the canonical deduplication and in-flight lookup key shared by server and replenish.
+func GapKey(characterID, ownerID, mode, timeSlot, sceneTag, outfit string) string {
+	normScene := NormalizeSceneTag(sceneTag)
+	if mode == "try_on" {
+		normScene = "mirror"
+	}
+	return strings.Join([]string{characterID, ownerID, mode, timeSlot, normScene, outfit}, "|")
+}

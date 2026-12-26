@@ -30,10 +30,11 @@ import (
 )
 
 const (
-	RepeatSceneThreshold = 2
-	defaultWorkerCount   = 2
-	defaultQueueSize     = 16
-	defaultShutdownWait  = 10 * time.Second
+	RepeatSceneThreshold       = 2
+	defaultWorkerCount         = 2
+	defaultQueueSize           = 16
+	defaultShutdownWait        = 10 * time.Second
+	DefaultWaitInflightTimeout = 6500 * time.Millisecond
 )
 
 var (
@@ -115,7 +116,7 @@ type Manager struct {
 	logger          *slog.Logger
 
 	mu       sync.Mutex
-	inflight map[string]struct{}
+	inflight map[string]chan struct{}
 	sfGroup  singleflight.Group
 	closed   bool
 
@@ -181,7 +182,7 @@ func NewManager(cfg *config.ServiceConfig, opts Options) (*Manager, error) {
 		minImageDim:     minDim,
 		shutdownTimeout: shutdownWait,
 		logger:          logger,
-		inflight:        make(map[string]struct{}),
+		inflight:        make(map[string]chan struct{}),
 		ctx:             ctx,
 		cancel:          cancel,
 		jobs:            make(chan workerJob, qSize),
@@ -325,6 +326,38 @@ func (m *Manager) saveStateUnlocked(st map[string]any) error {
 		return err
 	}
 	return media.WriteBytesAtomic(m.statePath, buf.Bytes())
+}
+
+// BuildGapKey constructs the canonical deduplication and inflight lookup key.
+func BuildGapKey(characterID, ownerID, mode, timeSlot, sceneTag, outfit string) string {
+	return taxonomy.GapKey(characterID, ownerID, mode, timeSlot, sceneTag, outfit)
+}
+
+// WaitInflight blocks until the in-flight job for gapKey finishes, timeout elapses, or ctx is cancelled.
+// It reports whether an active job existed (inflight) and whether it finished before timeout/cancellation (completed).
+func (m *Manager) WaitInflight(ctx context.Context, gapKey string, timeout time.Duration) (inflight bool, completed bool) {
+	if gapKey == "" {
+		return false, false
+	}
+	m.mu.Lock()
+	ch, active := m.inflight[gapKey]
+	m.mu.Unlock()
+	if !active || ch == nil {
+		return false, false
+	}
+	if timeout <= 0 {
+		return true, false
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ch:
+		return true, true
+	case <-timer.C:
+		return true, false
+	case <-ctx.Done():
+		return true, false
+	}
 }
 
 // StatusSnapshot implements server.ReplenishService.
@@ -689,10 +722,7 @@ func (m *Manager) selectReferences(characterID string, catalog map[string]assets
 }
 
 func (m *Manager) prepareShot(characterID, ownerID string, gap *gapSpec, catalog map[string]assets.Asset, repCfg config.ReplenishConfig) *shotPlan {
-	model := repCfg.Model
-	if gap.ReasonKind == "repeat_scene" || gap.ReasonKind == "sister_refusal" {
-		model = "doubao-seedream-5-0-flash-260915"
-	}
+	model := config.NormalizeGenerationModel(repCfg.Model)
 	// Unified 3:4 vertical framing (1086x1448) matching V1 starter pack life & try-on photos.
 	size := "1086x1448"
 	driver, err := m.createDriver(model, "")
@@ -745,7 +775,7 @@ func (m *Manager) prepareShot(characterID, ownerID string, gap *gapSpec, catalog
 	} else if gap.ReasonKind == "sister_refusal" {
 		reasonLabel = "被你磨得没办法 · 偷偷现拍了一张"
 	}
-	gapKey := strings.Join([]string{characterID, ownerID, gap.Mode, gap.TimeSlot, gap.SceneTag, gap.Outfit}, "|")
+	gapKey := BuildGapKey(characterID, ownerID, gap.Mode, gap.TimeSlot, gap.SceneTag, gap.Outfit)
 	task := map[string]any{
 		"task_id":              randomHex6(),
 		"gap_key":              gapKey,
@@ -769,10 +799,19 @@ func (m *Manager) prepareShot(characterID, ownerID string, gap *gapSpec, catalog
 	}
 
 	var peers []string
+	seenPeer := make(map[string]struct{})
 	for _, k := range sortedCatalogKeys(catalog) {
 		it := catalog[k]
 		if it.MediaType == "image" && it.Outfit == gap.Outfit && it.SceneTag == gap.SceneTag && isFile(it.AbsPath) {
-			peers = append(peers, it.AbsPath)
+			if _, ok := seenPeer[it.AbsPath]; !ok {
+				seenPeer[it.AbsPath] = struct{}{}
+				peers = append(peers, it.AbsPath)
+			}
+		}
+	}
+	if gap.ReasonKind == "sister_refusal" && gap.ParentPath != "" && isFile(gap.ParentPath) {
+		if _, ok := seenPeer[gap.ParentPath]; !ok {
+			peers = append(peers, gap.ParentPath)
 		}
 	}
 	return &shotPlan{
@@ -945,7 +984,8 @@ func (m *Manager) PlanGap(req server.ReplenishGapRequest) func() {
 			m.mu.Unlock()
 			return
 		}
-		m.inflight[gapKey] = struct{}{}
+		doneCh := make(chan struct{})
+		m.inflight[gapKey] = doneCh
 
 		select {
 		case m.jobs <- workerJob{Plan: *plan, APIKey: key, Approved: current}:
@@ -953,6 +993,7 @@ func (m *Manager) PlanGap(req server.ReplenishGapRequest) func() {
 		default:
 			// Queue full: roll back reservation cleanly.
 			delete(m.inflight, gapKey)
+			close(doneCh)
 			_ = m.saveStateUnlocked(prev)
 			m.mu.Unlock()
 		}
@@ -1054,7 +1095,10 @@ func (m *Manager) executeTask(plan shotPlan, apiKey string, approved config.Repl
 
 	defer func() {
 		m.mu.Lock()
-		delete(m.inflight, gapKey)
+		if ch, ok := m.inflight[gapKey]; ok {
+			delete(m.inflight, gapKey)
+			close(ch)
+		}
 		m.mu.Unlock()
 	}()
 
@@ -1135,8 +1179,25 @@ func (m *Manager) executeTask(plan shotPlan, apiKey string, approved config.Repl
 		})
 		return
 	}
-	if IsNearDuplicate(candPath, plan.Peers, DefaultDHashThreshold) {
-		m.updateTaskRecord(taskID, map[string]any{"status": "rejected", "reason": "near_duplicate"})
+	dhashThreshold := DefaultDHashThreshold
+	if asString(task["reason_kind"]) == "sister_refusal" {
+		dhashThreshold = SisterDHashThreshold
+	}
+	isDup, dhashDist, dhashCompared := IsNearDuplicateWithDistance(candPath, plan.Peers, dhashThreshold)
+	m.logger.Info("replenish dhash check",
+		"task_id", taskID,
+		"reason_kind", asString(task["reason_kind"]),
+		"threshold", dhashThreshold,
+		"dhash_distance", dhashDist,
+		"compared", dhashCompared,
+		"rejected", isDup,
+	)
+	if isDup {
+		m.updateTaskRecord(taskID, map[string]any{
+			"status":         "rejected",
+			"reason":         "near_duplicate",
+			"dhash_distance": dhashDist,
+		})
 		return
 	}
 
@@ -1251,6 +1312,7 @@ func (m *Manager) executeTask(plan shotPlan, apiKey string, approved config.Repl
 		"status":          "passed",
 		"item_id":         itemID,
 		"output_rel_path": relPosix,
+		"dhash_distance":  dhashDist,
 		"completed_at":    time.Now().UTC().Format(time.RFC3339Nano),
 	})
 }

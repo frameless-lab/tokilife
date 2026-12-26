@@ -1,54 +1,17 @@
 package state
 
 import (
-	"encoding/json"
 	"errors"
 	"math/rand"
 	"os"
 	"path/filepath"
-	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/frameless-lab/tokilife/internal/assets"
 	"github.com/frameless-lab/tokilife/internal/config"
-	"github.com/frameless-lab/tokilife/internal/wardrobe"
 )
-
-type triggerCasesFixture struct {
-	FallbackShouldTrigger    []string `json:"fallback_should_trigger"`
-	FallbackShouldNotTrigger []string `json:"fallback_should_not_trigger"`
-}
-
-func TestTriggerCasesFallback(t *testing.T) {
-	fixturePath := filepath.Join("..", "..", "tests", "fixtures", "trigger_cases.json")
-	raw, err := os.ReadFile(fixturePath)
-	if err != nil {
-		t.Fatalf("read trigger_cases.json: %v", err)
-	}
-	var fx triggerCasesFixture
-	if err := json.Unmarshal(raw, &fx); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	// Matches DSH plugin's fallback detection + Core intent detection.
-	nowOutfitRe := regexp.MustCompile(`(?:现在|此刻|今天)穿(?:的|着)?什么`)
-	shouldTrigger := func(text string) bool {
-		if IsExplicitLifeQuery(text) || IsOutfitChangeQuery(text) || wardrobe.Detect(text) != "daily" {
-			return true
-		}
-		return nowOutfitRe.MatchString(text)
-	}
-	for _, s := range fx.FallbackShouldTrigger {
-		if !shouldTrigger(s) {
-			t.Errorf("expected fallback_should_trigger to trigger for %q", s)
-		}
-	}
-	for _, s := range fx.FallbackShouldNotTrigger {
-		if shouldTrigger(s) {
-			t.Errorf("expected fallback_should_not_trigger NOT to trigger for %q", s)
-		}
-	}
-}
 
 func TestZeroCrossCharacterFallbackAndSceneHintQuota(t *testing.T) {
 	allItems := []assets.Asset{
@@ -80,12 +43,12 @@ func TestZeroCrossCharacterFallbackAndSceneHintQuota(t *testing.T) {
 	}
 	dayTime := time.Date(2026, 12, 13, 14, 0, 0, 0, engB.TZ)
 	resB := engB.Evaluate(EvaluateOptions{
-		UserText:   "在干嘛呢",
+		UserText:   "你发张照片看看",
 		RecordSend: true,
 		NowDT:      &dayTime,
 	})
-	if resB["ok"] != false || resB["should_send_image"] != false {
-		t.Fatalf("expected char_b with no assets to return ok=false (zero cross-character fallback), got %+v", resB)
+	if resB["ok"] != false || resB["should_send_image"] != false || resB["reason"] != "no_asset" {
+		t.Fatalf("expected char_b with no assets to return ok=false no_asset (zero cross-character fallback), got %+v", resB)
 	}
 
 	// 2. Character A: photo_limit=2 in 35-min window; switching scenes via scene_hint must NOT reset quota.
@@ -188,33 +151,14 @@ func TestWriterLockAndStorageIsolation(t *testing.T) {
 	}
 }
 
-func TestFormatSlotLabel(t *testing.T) {
-	loc, _ := time.LoadLocation("Asia/Shanghai")
-	dusk := time.Date(2026, 12, 13, 18, 30, 0, 0, loc)
-	night := time.Date(2026, 12, 13, 21, 15, 0, 0, loc)
-
-	if got := formatSlotLabel("evening", dusk); got != "傍晚黄昏（窗外仍有晚霞暮色，室内已开暖光灯）" {
-		t.Fatalf("18:30 evening label = %q", got)
-	}
-	if got := formatSlotLabel("evening", night); got != "晚间时段（窗外天色已暗，室内开着暖光灯）" {
-		t.Fatalf("21:15 evening label = %q", got)
-	}
-	if got := formatSlotLabel("late_night", night); got != "深夜居家时段" {
-		t.Fatalf("late_night label = %q", got)
-	}
-}
-
-func TestSisterRefusalAndBonusPhoto(t *testing.T) {
+// Replacement for legacy sister_refusal / bonus_sister fabrication test:
+// quota exhaustion must return verifiable facts with no fabricated sister photo or persona prompt.
+func TestLegacyBonusSisterAndRefusalFabricationRemoved(t *testing.T) {
 	dir := t.TempDir()
-	p1 := filepath.Join(dir, "sofa_1.png")
-	p2 := filepath.Join(dir, "sofa_2.png")
-	pGen := filepath.Join(dir, "gen_sofa_3.png")
-
 	items := []assets.Asset{
-		{ID: "sofa_1", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: p1, Activity: "sitting"},
-		{ID: "sofa_2", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: p2, Activity: "leaning"},
+		{ID: "sofa_1", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: filepath.Join(dir, "sofa_1.png"), Activity: "sitting"},
+		{ID: "sofa_2", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: filepath.Join(dir, "sofa_2.png"), Activity: "leaning"},
 	}
-
 	tx := NewTransaction()
 	eng, err := NewLifeEngine(LifeConfig{
 		CharacterID:        "dafeyu",
@@ -230,40 +174,114 @@ func TestSisterRefusalAndBonusPhoto(t *testing.T) {
 	eng.RNG = rand.New(rand.NewSource(1))
 	now := time.Date(2026, 12, 14, 14, 0, 0, 0, eng.TZ)
 
-	// Send 2 photos in the same window.
-	r1 := eng.Evaluate(EvaluateOptions{UserText: "你在干嘛", RecordSend: true, ExplicitMediaRequest: true, NowDT: &now})
-	if r1["should_send_image"] != true {
-		t.Fatalf("1st shot should send, got %+v", r1)
+	if r := eng.Evaluate(EvaluateOptions{UserText: "发张自拍", RecordSend: true, ExplicitMediaRequest: true, NowDT: &now}); r["should_send_image"] != true {
+		t.Fatalf("1st shot should send: %+v", r)
 	}
 	t2 := now.Add(2 * time.Minute)
-	r2 := eng.Evaluate(EvaluateOptions{UserText: "再发一张看看", RecordSend: true, ExplicitMediaRequest: true, NowDT: &t2})
-	if r2["should_send_image"] != true {
-		t.Fatalf("2nd shot should send, got %+v", r2)
+	if r := eng.Evaluate(EvaluateOptions{UserText: "再发一张", RecordSend: true, ExplicitMediaRequest: true, NowDT: &t2}); r["should_send_image"] != true {
+		t.Fatalf("2nd shot should send: %+v", r)
 	}
-
-	// 1st refusal -> triggers sister_refusal_trigger and returns parent path.
 	t3 := now.Add(4 * time.Minute)
 	r3 := eng.Evaluate(EvaluateOptions{UserText: "还想看一张", RecordSend: true, ExplicitMediaRequest: true, NowDT: &t3})
-	if r3["should_send_image"] != false || r3["sister_refusal_trigger"] != true || r3["sister_parent_path"] == "" {
-		t.Fatalf("expected 1st refusal to set sister_refusal_trigger, got %+v", r3)
+	if r3["should_send_image"] != false || r3["reason"] != "photo_limit" || r3["prompt_context"] != "" {
+		t.Fatalf("expected fact-only photo_limit with empty prompt, got %+v", r3)
 	}
-
-	// Simulate async generated sister photo entering library.
-	items = append(items, assets.Asset{
-		ID: "gen_sofa_3", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: pGen, Activity: "smiling",
-	})
-
-	// 2nd insistence -> sends bonus generated sister photo once.
-	t4 := now.Add(6 * time.Minute)
-	r4 := eng.Evaluate(EvaluateOptions{UserText: "就再看一张嘛", RecordSend: true, ExplicitMediaRequest: true, NowDT: &t4})
-	if r4["should_send_image"] != true || r4["bonus_sister"] != true || r4["item_id"] != "gen_sofa_3" {
-		t.Fatalf("expected bonus sister photo on 2nd insistence, got %+v", r4)
+	for _, forbidden := range []string{"sister_refusal_trigger", "sister_parent_path", "bonus_sister", "waiting_inflight", "fatigue_level"} {
+		if _, exists := r3[forbidden]; exists {
+			t.Fatalf("legacy fabrication key %q must not exist in result: %+v", forbidden, r3)
+		}
 	}
-
-	// 3rd insistence -> no more bonus allowed in the same window.
-	t5 := now.Add(8 * time.Minute)
-	r5 := eng.Evaluate(EvaluateOptions{UserText: "再来一张", RecordSend: true, ExplicitMediaRequest: true, NowDT: &t5})
-	if r5["should_send_image"] != false || r5["sister_refusal_trigger"] == true {
-		t.Fatalf("expected no further bonus or trigger after bonus_sent, got %+v", r5)
+	msg := toString(r3["message"])
+	for _, bad := range []string{"已拍", "已发", "不在", "不方便", "改天", "先别催", "婉拒"} {
+		if strings.Contains(msg, bad) {
+			t.Fatalf("message must not simulate excuses or persona, got %q", msg)
+		}
 	}
 }
+
+// Replacement for old inflight-wait calming test: pure visual middleware must not run
+// simulated inflight waiting or inject calming prompts.
+func TestLegacyInflightWaitSimulationRemoved(t *testing.T) {
+	dir := t.TempDir()
+	items := []assets.Asset{
+		{ID: "sofa_1", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: filepath.Join(dir, "sofa_1.png"), Activity: "sitting"},
+		{ID: "sofa_2", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: filepath.Join(dir, "sofa_2.png"), Activity: "leaning"},
+	}
+	tx := NewTransaction()
+	eng, err := NewLifeEngine(LifeConfig{
+		CharacterID:        "dafeyu",
+		DefaultCharacterID: "dafeyu",
+		Timezone:           "Asia/Shanghai",
+		PhotoLimit:         2,
+		StickyTTLSeconds:   35 * 60,
+		CooldownMinutes:    0,
+	}, tx, func() []assets.Asset { return items })
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RNG = rand.New(rand.NewSource(1))
+	now := time.Date(2026, 12, 15, 14, 0, 0, 0, eng.TZ)
+	eng.Evaluate(EvaluateOptions{UserText: "发张自拍", RecordSend: true, NowDT: &now})
+	called := false
+	t2 := now.Add(2 * time.Minute)
+	r2 := eng.Evaluate(EvaluateOptions{
+		UserText:   "再发一张看看",
+		RecordSend: true,
+		NowDT:      &t2,
+		WaitInflight: func(_, _, _, _ string) (bool, bool) {
+			called = true
+			return true, false
+		},
+	})
+	if called {
+		t.Fatalf("pure visual engine must not invoke legacy inflight simulation")
+	}
+	if r2["prompt_context"] != "" {
+		t.Fatalf("prompt_context must stay empty, got %q", r2["prompt_context"])
+	}
+	if _, exists := r2["waiting_inflight"]; exists {
+		t.Fatalf("waiting_inflight must not be returned: %+v", r2)
+	}
+	raw := tx.Read()
+	if raw["sticky_state"] != nil {
+		t.Fatalf("pure visual engine must not write sticky_state: %+v", raw)
+	}
+}
+
+// Replacement for old soft/hard decline persona prompt test: exhaustion must not carry
+// "半推半就/傲娇/干脆自然地婉拒" instructions.
+func TestLegacyDeclinePersonaPromptsRemoved(t *testing.T) {
+	dir := t.TempDir()
+	items := []assets.Asset{
+		{ID: "sofa_1", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: filepath.Join(dir, "s1.png"), Activity: "sitting"},
+		{ID: "sofa_2", Room: "home", TimeSlot: "day", Outfit: "03_urban_casual", SceneTag: "sofa", MediaType: "image", AbsPath: filepath.Join(dir, "s2.png"), Activity: "leaning"},
+	}
+	tx := NewTransaction()
+	eng, err := NewLifeEngine(LifeConfig{
+		CharacterID:        "dafeyu",
+		DefaultCharacterID: "dafeyu",
+		Timezone:           "Asia/Shanghai",
+		PhotoLimit:         2,
+		StickyTTLSeconds:   35 * 60,
+		CooldownMinutes:    0,
+	}, tx, func() []assets.Asset { return items })
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RNG = rand.New(rand.NewSource(1))
+	now := time.Date(2026, 12, 15, 14, 0, 0, 0, eng.TZ)
+	eng.Evaluate(EvaluateOptions{UserText: "发张自拍", RecordSend: true, NowDT: &now})
+	eng.Evaluate(EvaluateOptions{UserText: "再发一张", RecordSend: true, NowDT: ptrTime(now.Add(time.Minute))})
+	r := eng.Evaluate(EvaluateOptions{UserText: "再看看", RecordSend: true, ExplicitMediaRequest: true, NowDT: ptrTime(now.Add(2 * time.Minute))})
+	pc := toString(r["prompt_context"])
+	for _, bad := range []string{"半推半就", "傲娇", "婉拒", "不吊胃口", "严禁剧透"} {
+		if strings.Contains(pc, bad) {
+			t.Fatalf("persona/decline prompt %q leaked in prompt_context: %q", bad, pc)
+		}
+	}
+	if pc != "" {
+		t.Fatalf("expected empty prompt_context, got %q", pc)
+	}
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }

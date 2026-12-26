@@ -149,7 +149,7 @@
     "scenes":  [
                    {
                        "id":  "day__mirror_empty",
-                       "name":  "mirror_empty",
+                       "name":  "日间全身镜空镜",
                        "time_slot":  "day",
                        "rel_path":  "scenes/day/mirror_empty.webp",
                        "thumb_file":  "scenes/day__mirror_empty.webp",
@@ -213,7 +213,7 @@
                    },
                    {
                        "id":  "evening__balcony_evening",
-                       "name":  "balcony_evening",
+                       "name":  "傍晚阳台",
                        "time_slot":  "evening",
                        "rel_path":  "scenes/evening/balcony_evening.webp",
                        "thumb_file":  "scenes/evening__balcony_evening.webp",
@@ -221,7 +221,7 @@
                    },
                    {
                        "id":  "evening__desk_evening",
-                       "name":  "desk_evening",
+                       "name":  "傍晚书桌",
                        "time_slot":  "evening",
                        "rel_path":  "scenes/evening/desk_evening.webp",
                        "thumb_file":  "scenes/evening__desk_evening.webp",
@@ -229,7 +229,7 @@
                    },
                    {
                        "id":  "evening__kitchen_evening",
-                       "name":  "kitchen_evening",
+                       "name":  "傍晚厨房",
                        "time_slot":  "evening",
                        "rel_path":  "scenes/evening/kitchen_evening.webp",
                        "thumb_file":  "scenes/evening__kitchen_evening.webp",
@@ -237,7 +237,7 @@
                    },
                    {
                        "id":  "evening__sofa_evening",
-                       "name":  "sofa_evening",
+                       "name":  "傍晚沙发",
                        "time_slot":  "evening",
                        "rel_path":  "scenes/evening/sofa_evening.webp",
                        "thumb_file":  "scenes/evening__sofa_evening.webp",
@@ -245,7 +245,7 @@
                    },
                    {
                        "id":  "late_night__cam07_bedroom_wide",
-                       "name":  "cam07_bedroom_wide",
+                       "name":  "深夜卧室全景",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/cam07_bedroom_wide.webp",
                        "thumb_file":  "scenes/late_night__cam07_bedroom_wide.webp",
@@ -253,7 +253,7 @@
                    },
                    {
                        "id":  "late_night__cam08_bedroom_front",
-                       "name":  "cam08_bedroom_front",
+                       "name":  "深夜卧室正面",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/cam08_bedroom_front.webp",
                        "thumb_file":  "scenes/late_night__cam08_bedroom_front.webp",
@@ -261,7 +261,7 @@
                    },
                    {
                        "id":  "late_night__cam09_bedroom_bedside",
-                       "name":  "cam09_bedroom_bedside",
+                       "name":  "深夜卧室床边",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/cam09_bedroom_bedside.webp",
                        "thumb_file":  "scenes/late_night__cam09_bedroom_bedside.webp",
@@ -269,7 +269,7 @@
                    },
                    {
                        "id":  "late_night__cam13_balcony_rail",
-                       "name":  "cam13_balcony_rail",
+                       "name":  "深夜阳台栏杆",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/cam13_balcony_rail.webp",
                        "thumb_file":  "scenes/late_night__cam13_balcony_rail.webp",
@@ -277,7 +277,7 @@
                    },
                    {
                        "id":  "late_night__cam18_kitchen_dining",
-                       "name":  "cam18_kitchen_dining",
+                       "name":  "深夜餐厨",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/cam18_kitchen_dining.webp",
                        "thumb_file":  "scenes/late_night__cam18_kitchen_dining.webp",
@@ -285,7 +285,7 @@
                    },
                    {
                        "id":  "late_night__entry_coat",
-                       "name":  "entry_coat",
+                       "name":  "深夜玄关衣帽架",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/entry_coat.webp",
                        "thumb_file":  "scenes/late_night__entry_coat.webp",
@@ -293,7 +293,7 @@
                    },
                    {
                        "id":  "late_night__entry_sofa",
-                       "name":  "entry_sofa",
+                       "name":  "深夜玄关与沙发",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/entry_sofa.webp",
                        "thumb_file":  "scenes/late_night__entry_sofa.webp",
@@ -301,7 +301,7 @@
                    },
                    {
                        "id":  "late_night__entry_wide",
-                       "name":  "entry_wide",
+                       "name":  "深夜玄关全景",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/entry_wide.webp",
                        "thumb_file":  "scenes/late_night__entry_wide.webp",
@@ -309,7 +309,7 @@
                    },
                    {
                        "id":  "late_night__sofa_front",
-                       "name":  "sofa_front",
+                       "name":  "深夜沙发正面",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/sofa_front.webp",
                        "thumb_file":  "scenes/late_night__sofa_front.webp",
@@ -317,7 +317,7 @@
                    },
                    {
                        "id":  "late_night__sofa_side",
-                       "name":  "sofa_side",
+                       "name":  "深夜沙发侧面",
                        "time_slot":  "late_night",
                        "rel_path":  "scenes/late_night/sofa_side.webp",
                        "thumb_file":  "scenes/late_night__sofa_side.webp",

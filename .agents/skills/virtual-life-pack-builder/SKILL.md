@@ -47,7 +47,7 @@ description: >
    - 在总镜头上核对防撞景矩阵，然后按模型拆分清单，在 Studio 预估费用。[实扣与预算](../../../docs/SEEDREAM_CHARACTER_PIPELINE.md#模型实扣与耗时基准)
 3. **执行批产、断点续跑与单点返工**
    - 在 [Go Studio](../../../README.md#独立-core-http-服务) 选择「批次 JSON」，导入清单，为每批选择模型及独立输出目录。续跑前核对估价中的待产和跳过镜头。
-   - 从工坊成片预览选择要返工的镜头。需要无人值守 CLI、指定 `--only` 或输出独立离线 HTML 时，参见 [旧工具适用范围](../../../docs/GO_RUNTIME_AUDIT.md#仍有用途的-python-文件)。
+   - 从工坊成片预览选择要返工的镜头；批量任务使用 Go Studio 的「批次 JSON」。V1.1.1 已移除旧 Python 无人值守 CLI 与独立离线 HTML 导出，详见[旧工具迁移](../../../docs/GO_RUNTIME_AUDIT.md#旧工具迁移)。
 4. **归档验图与入库**：在 Studio 重建归档，核对 `validation_report.json`、`contact_sheet.png` 和画廊。对已配置角色，按 [Go 托管扫描](../../../docs/GO_RUNTIME_AUDIT.md#素材扫描与旧清单) 入库，保留已有的自定义 `outfit` 与 `scene_tag`。
 5. **生成 `events.json` 草案（含内心 OS 图文反差槽位）**：按 [references/events-and-inner-os.md](references/events-and-inner-os.md) 为特殊事件/彩蛋写入 `scene_tag` 与 `inner_os_contrast` / `prompt_hint`。
 

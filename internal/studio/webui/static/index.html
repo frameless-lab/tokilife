@@ -16,10 +16,10 @@
         <img src="/static/tokilife.svg" width="58" height="49" alt="">
         <b>TokiLife <span>Studio</span> <em class="brand-cn">· 朝夕见</em></b>
       </div>
-      <div class="char-switcher" id="studioCharBar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto;margin-right:12px;">
-        <label for="studioCharacterSelect" style="font-size:12px;opacity:.78;">当前角色</label>
-        <select id="studioCharacterSelect" aria-label="切换当前激活角色" style="padding:4px 8px;border-radius:8px;font-size:12.5px;"></select>
-        <span id="studioCharacterHint" class="muted" style="font-size:12px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+      <div class="char-switcher" id="studioCharBar">
+        <label for="studioCharacterSelect">当前角色</label>
+        <select id="studioCharacterSelect" aria-label="切换当前激活角色"></select>
+        <span id="studioCharacterHint" class="muted"></span>
       </div>
       <nav class="nav" aria-label="主导航">
         <button class="tab-btn active" data-tab="studio" type="button" aria-current="page">
@@ -78,7 +78,7 @@
                 <strong>API 破冰</strong>
                 <details class="api-guide-details">
                   <summary>如何获取火山方舟 Key（30 秒）</summary>
-                  <p class="muted">登录火山方舟控制台 → 创建 API Key → 开通 Seedream 5.0 Flash / 5.5 推理权限即可。仅在提交生图时按张计费。</p>
+                  <p class="muted">登录火山方舟控制台 → 创建 API Key → 开通 Seedream 5.5 旗舰推理权限即可。费用按火山方舟 Seedream 5.5 公开刊例价结合参考图张数与输出分辨率估算，实际扣费以火山引擎费用中心账单（含套餐包/代金券/折扣）为准。</p>
                 </details>
                 <div class="step-actions">
                   <button class="btn ghost sm" id="onboardConfigKeyBtn" type="button">填写 Key</button>
@@ -106,7 +106,7 @@
               <div class="section-row"><h2>创作配方</h2></div>
               <div class="recipes" id="starterRecipeBar" role="radiogroup" aria-label="创作配方"></div>
             </section>
-            <section class="control-block">
+            <section class="control-block" id="refControlBlock">
               <div class="section-row">
                 <h2>参考图片</h2>
                 <button class="text-btn" id="toggleTrafficBtn" type="button" aria-controls="trafficDrawer" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2q-1.2.7-1.2 2M12 16.6v.1"/></svg>选图指南</button>
@@ -146,29 +146,21 @@
               </div>
               <div class="field outfit-text-field hidden" id="outfitTextField">
                 <label for="outfitTextInput">补充穿搭描述（可选）</label>
-                <input id="outfitTextInput" type="text" placeholder="例如：米白粗线麻花针织开衫配白色内搭、深灰抽绳阔腿长裤">
+                <input id="outfitTextInput" type="text" placeholder="留空则完全以所选服装参考图为准；如需微调可在此补充细节">
               </div>
-              <label class="toggle-label style-option hidden" id="styleAnchorField"><input id="styleAnchorCheck" type="checkbox" checked><span>使用内置画风锚图 <small>统一平涂风格</small></span></label>
-            </section>
-            <section class="control-block ref-showcase-block" id="refShowcaseSection">
-              <div class="section-row">
-                <h2>全量底图画廊 <small class="muted" id="refShowcaseBadge">(预览 18+24)</small></h2>
-                <div class="showcase-tabs" role="group" aria-label="底图分类">
-                  <button class="btn ghost sm is-active" id="showcaseTabOutfits" type="button" data-showcase="outfits">穿搭 18</button>
-                  <button class="btn ghost sm" id="showcaseTabScenes" type="button" data-showcase="scenes">空镜 24</button>
-                </div>
-              </div>
-              <div class="showcase-grid" id="refShowcaseGrid"></div>
-              <div class="showcase-footer">
-                <span class="muted" id="refShowcaseHint">点击缩略图可放大预览，选中后即可搭配生成。</span>
-                <button class="btn ghost sm" id="showcaseUnlockBtn" type="button">解锁高清底图</button>
+              <div class="style-option-row hidden" id="styleAnchorField">
+                <label class="toggle-label style-option"><input id="styleAnchorCheck" type="checkbox" checked><span>使用内置画风锚图 <small>统一平涂风格</small></span></label>
+                <button class="style-anchor-preview" id="styleAnchorPreviewBtn" type="button" title="点击放大查看内置画风锚图" aria-label="点击放大查看内置画风锚图">
+                  <img id="styleAnchorThumb" alt="内置画风锚图预览" loading="lazy">
+                  <span>预览画风</span>
+                </button>
               </div>
             </section>
-            <section class="control-block">
+            <section class="control-block" id="promptControlBlock">
               <div id="singleModeFields">
                 <div class="section-row">
                   <h2><label for="promptInput">画面描述</label></h2>
-                  <button class="text-btn" id="resetPromptBtn" type="button" title="恢复当前配方的默认描述"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg>恢复默认</button>
+                  <button class="text-btn" id="resetPromptBtn" type="button" title="恢复当前配方的默认描述与进阶参数"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg>恢复默认</button>
                 </div>
                 <div class="prompt-box">
                   <textarea id="promptInput" rows="4" placeholder="描述动作、光线与画面细节"></textarea>
@@ -178,6 +170,12 @@
                   </div>
                 </div>
                 <div class="prompt-chips hidden" id="promptQuickChips" aria-label="一致性快捷约束"></div>
+                <div class="shot-mode-bar hidden" id="sisterShotModeBar" role="group" aria-label="视角与机位选择">
+                  <label class="toggle-label shot-mode-toggle">
+                    <input id="sisterReangleCheck" type="checkbox">
+                    <span>锁定原空镜机位（第三人称） <small id="sisterShotModeHint">默认第一人称同房间视角（same_room_reangle）</small></span>
+                  </label>
+                </div>
                 <p class="prompt-mode-hint hidden" id="promptModeHint"></p>
               </div>
               <div id="batchModeFields" class="hidden">
@@ -208,6 +206,7 @@
                     </div>
                     <div class="field">
                       <label for="modelSelect">模型</label><select id="modelSelect" class="custom-select-source"></select>
+                      <small class="hint" id="modelUsageHint">四阶段统一使用 Seedream 5.5 旗舰；进阶用户可在相册中心「系统设置 → 高级选项」填写自定义模型 ID。</small>
                     </div>
                     <div class="field">
                       <label for="sizeInput">分辨率</label>
@@ -219,14 +218,14 @@
                   </div>
                   <div class="form-grid single-col" id="singleAdvancedFields">
                     <div class="field">
-                      <label for="shotIdInput">镜头编号 (shot_id)</label><input id="shotIdInput" type="text" value="shot_01">
+                      <label for="shotIdInput" title="对应批次 JSON 中的 shot_id 字段">镜头编号</label><input id="shotIdInput" type="text" value="shot_01">
                     </div>
                     <div class="field">
                       <label for="shotModeSelect">构图模式</label>
                       <select id="shotModeSelect" class="custom-select-source">
                         <option value="standard">自由构图（默认）</option>
-                        <option value="fixed_plate">固定机位（锁定空镜）</option>
-                        <option value="same_room_reangle">同房间换机位</option>
+                        <option value="fixed_plate">锁定原空镜机位（第三人称 fixed_plate）</option>
+                        <option value="same_room_reangle">第一人称同房间视角（same_room_reangle）</option>
                       </select>
                     </div>
                     <div class="field">
@@ -241,6 +240,20 @@
                 <button class="btn ghost sm" id="rebuildArchiveBtn" type="button">重建归档</button>
               </details>
             </section>
+            <section class="control-block ref-showcase-block" id="refShowcaseSection">
+              <div class="section-row">
+                <h2>全量底图画廊 <small class="muted" id="refShowcaseBadge">(预览 18+24)</small></h2>
+                <div class="showcase-tabs" role="group" aria-label="底图分类">
+                  <button class="btn ghost sm is-active" id="showcaseTabOutfits" type="button" data-showcase="outfits">穿搭 18</button>
+                  <button class="btn ghost sm" id="showcaseTabScenes" type="button" data-showcase="scenes">空镜 24</button>
+                </div>
+              </div>
+              <div class="showcase-grid" id="refShowcaseGrid"></div>
+              <div class="showcase-footer">
+                <span class="muted" id="refShowcaseHint">点击缩略图可放大预览；解锁高清底图后可搭配生成。</span>
+                <button class="btn ghost sm" id="showcaseUnlockBtn" type="button">解锁高清底图</button>
+              </div>
+            </section>
             <section class="card job-card hidden" id="jobCard" aria-label="生成进度">
               <div class="hd">
                 <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
@@ -250,6 +263,15 @@
               <div class="bd">
                 <div class="job-meta">
                   <span>已耗时 <strong id="jobTimer">0.0s</strong></span><span id="jobProgress"></span><span id="jobEtaNotice"></span>
+                </div>
+                <div class="pending-notice hidden" id="pendingSubmissionNotice" role="status">
+                  <div class="pending-notice-text">
+                    <strong>检测到未确认结果的生图提交</strong>
+                    <p class="muted" id="pendingSubmissionSummary">为避免重复扣费，页面刷新不会自动重发。请先核对画廊与服务商账单，再清除记录或重新确认提交。</p>
+                  </div>
+                  <div class="pending-notice-actions">
+                    <button class="btn ghost sm" id="clearPendingBtn" type="button">清除记录</button>
+                  </div>
                 </div>
                 <div class="job-error hidden" id="jobError" role="alert"><strong id="jobErrorTitle"></strong><ul id="jobErrorTips"></ul></div>
                 <details id="jobLogDetails">
@@ -264,6 +286,7 @@
                 <span>预估费用 <strong id="estCostText">待估价</strong></span>
                 <span class="eta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6.5V12l4 2"/></svg><span id="estEtaText"></span></span>
               </div>
+              <div class="hint" id="estPricingDisclaimer">费用按火山方舟 Seedream 5.5 公开刊例价结合参考图张数与输出分辨率估算，实际扣费以火山引擎费用中心账单（含套餐包/代金券/折扣）为准。</div>
               <div class="hint hidden" id="longWaitNotice">较长任务生成期间请勿重复提交。</div>
               <div class="hint hidden" id="estWarnings" role="status"></div>
             </div>
@@ -293,7 +316,7 @@
               <span id="imageSize"></span>
             </div>
             <div class="preview-actions hidden" id="previewActions" role="group" aria-label="成片操作">
-              <button class="btn" id="stagePromoteBtn" type="button" title="设为图 1，按配方推进到下一阶段"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15V5h12m-12 10v5h17v-8m-3-7h6m-3-3v6M4 17l5-5 4 4 2-2"/></svg><span>设为参考图</span></button>
+              <button class="btn" id="stagePromoteBtn" type="button" title="将当前成片设为图 1，并自动进入下一阶段"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15V5h12m-12 10v5h17v-8m-3-7h6m-3-3v6M4 17l5-5 4 4 2-2"/></svg><span>确认并进入下一阶段</span></button>
               <button class="btn" id="stagePublishBtn" type="button" title="将当前出图正式纳入本地素材库" aria-label="加入素材库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12"/></svg><span>加入素材库</span></button>
               <button class="tool" id="stageRerunBtn" type="button" title="重跑" aria-label="重跑"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg><span>重跑</span></button>
               <a class="tool" id="stageDownload" download aria-label="下载成片" title="下载成片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></svg><span>下载</span></a>
@@ -368,7 +391,13 @@
                 <input id="cfgReplenishEnabled" type="checkbox">
                 <span>开启后台自动拍日常照 <small id="cfgReplenishLockHint"></small></span>
               </label>
-              <p class="billing-warning">自动拍照使用内置服务，可能产生费用。每 30 分钟最多申请 2 张，达到限制后仅使用已有照片。实际费用以服务商账单为准。</p>
+              <div class="billing-warning">
+                <span class="notice-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 7v6m0 4v-.2"/></svg></span>
+                <div class="notice-body">
+                  <strong class="notice-title">自动拍照费用说明</strong>
+                  <p class="notice-copy">自动拍照使用内置服务，可能产生费用。每 30 分钟最多申请 2 张，达到限制后仅使用已有照片。实际费用以服务商账单为准。</p>
+                </div>
+              </div>
               <div class="library-filters" id="cfgReplenishPresets" role="group" aria-label="拍照频率预设">
                 <button class="library-filter-btn" type="button" data-rpreset="conservative">偶尔拍拍 · 2张/天</button>
                 <button class="library-filter-btn" type="button" data-rpreset="standard">日常记录 · 5张/天</button>
@@ -376,14 +405,13 @@
                 <button class="library-filter-btn" type="button" data-rpreset="custom">自定义</button>
               </div>
               <div class="form-grid">
-                <div class="field"><label for="cfgReplenishDailyCount">每天最多拍几张</label><input id="cfgReplenishDailyCount" type="number" min="1" max="50" value="2"></div>
-                <div class="field"><label for="cfgReplenishInterval">至少间隔（分钟）</label><input id="cfgReplenishInterval" type="number" min="5" max="1440" value="120"></div>
+                <div class="field"><label for="cfgReplenishDailyCount">每天最多拍几张</label><input id="cfgReplenishDailyCount" type="number" min="1" max="50" step="1" value="2"></div>
+                <div class="field"><label for="cfgReplenishInterval">至少间隔（分钟）</label><input id="cfgReplenishInterval" type="number" min="5" max="1440" step="1" value="120"></div>
                 <div class="field"><label for="cfgReplenishDailyCny">每天预算上限（¥）</label><input id="cfgReplenishDailyCny" type="number" min="0.1" max="100" step="0.1" value="1.0"></div>
                 <div class="field">
-                  <label for="cfgReplenishModel">Seedream 画质与预估费用</label>
+                  <label for="cfgReplenishModel">Seedream 模型与预估说明</label>
                   <select id="cfgReplenishModel" class="custom-select-source">
-                    <option value="doubao-seedream-5-5-261028">5.5 旗舰 · ¥0.23/张</option>
-                    <option value="doubao-seedream-5-0-flash-260915">5.0 Flash · ¥0.12/张</option>
+                    <option value="doubao-seedream-5-5-261028">Seedream 5.5 旗舰（按参考图张数与输出分辨率阶梯估算）</option>
                   </select>
                 </div>
               </div>
@@ -442,7 +470,7 @@
       <div class="action-bar">
         <span class="hint" id="expandedCount"></span>
         <div class="submit-group">
-          <button class="btn ghost" value="cancel">取消</button>
+          <button class="btn ghost" id="promptCancelBtn" type="button">取消</button>
           <button class="btn solid" value="apply">应用描述</button>
         </div>
       </div>
@@ -469,7 +497,13 @@
             <button class="btn ghost sm" id="toggleKeyVisBtn" type="button">显示</button>
           </div>
         </div>
-        <p class="billing-warning">保存密钥不会扣费或开启自动拍照。提交生图任务会消耗服务商额度。</p>
+        <div class="billing-warning">
+          <span class="notice-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 7v6m0 4v-.2"/></svg></span>
+          <div class="notice-body">
+            <strong class="notice-title">密钥使用与计费说明</strong>
+            <p class="notice-copy">保存密钥不会扣费或开启自动拍照。提交生图任务会消耗服务商额度。</p>
+          </div>
+        </div>
         <div class="settings-feedback hidden" id="settingsFeedback" role="status"></div>
         <div class="action-bar">
           <button class="btn ghost" id="clearKeyBtn" type="button">清空本地 Key</button>
@@ -483,7 +517,7 @@
       <section id="customProviderPanel" aria-labelledby="customProviderBtn" hidden>
         <p class="provider-notice" id="providerNotice">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
-          <span>V1 仅预览接入方式。切换示例不会保存信息、发起请求或更改当前服务。</span>
+          <span>当前版本仅预览接入方式。切换示例不会保存信息、发起请求或更改当前服务。</span>
         </p>
         <div class="provider-fields field">
           <label>接口格式
@@ -554,7 +588,13 @@
         <p class="payment-action" id="paymentAction"></p>
         <ul class="payment-shots hidden" id="paymentShots"></ul>
         <div class="payment-total"><span>预估总额</span><strong id="paymentAmount"></strong></div>
-        <p class="billing-warning">费用提醒：确认提交将调用生图 API，消耗账户额度。实际费用以<span data-channel-label>生图平台</span>账单为准。</p>
+        <div class="billing-warning">
+          <span class="notice-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 7v6m0 4v-.2"/></svg></span>
+          <div class="notice-body">
+            <strong class="notice-title">确认后将消耗生图额度</strong>
+            <p class="notice-copy">确认提交将调用生图 API，消耗账户额度。费用按火山方舟 Seedream 5.5 公开刊例价结合参考图张数与输出分辨率估算，实际扣费以火山引擎费用中心账单（含套餐包/代金券/折扣）为准；自定义模型实际费用以<span data-channel-label>生图平台</span>账单为准。</p>
+          </div>
+        </div>
         <div class="action-bar">
           <div class="submit-group"><button class="btn ghost" value="cancel" autofocus>取消</button>
             <button class="btn solid" value="confirm">确认提交</button></div>

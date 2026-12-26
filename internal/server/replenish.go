@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"math"
 	"os"
@@ -31,6 +32,7 @@ type ReplenishGapRequest struct {
 type ReplenishService interface {
 	StatusSnapshot() map[string]any
 	PlanGap(req ReplenishGapRequest) func()
+	WaitInflight(ctx context.Context, gapKey string, timeout time.Duration) (inflight bool, completed bool)
 	Shutdown()
 }
 
@@ -180,6 +182,11 @@ func (r *Phase1ReplenishService) StatusSnapshot() map[string]any {
 // PlanGap returns a Phase 1 no-op post-commit hook (Phase 2 connects Worker Pool + singleflight).
 func (r *Phase1ReplenishService) PlanGap(_ ReplenishGapRequest) func() {
 	return func() {}
+}
+
+// WaitInflight implements ReplenishService (always false, false in Phase 1).
+func (r *Phase1ReplenishService) WaitInflight(_ context.Context, _ string, _ time.Duration) (bool, bool) {
+	return false, false
 }
 
 // Shutdown releases any background resources (no-op in Phase 1).

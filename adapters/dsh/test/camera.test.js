@@ -8,7 +8,7 @@ import { hasPhotoPlaceholder } from '../src/plugin.js'
 function browser(fetch) {
   let api
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-    .replace('function PluginCamera(', 'capture({ imageGen, onPhotoLoad, onPhotoError, guardDomImages }); function PluginCamera(')
+    .replace('function StatusPill(', 'capture({ imageGen, onPhotoLoad, onPhotoError, guardDomImages }); function StatusPill(')
   vm.runInNewContext(source, {
     window: { __ModuleLoader__: { load: mod => mod.factory(() => ({})) } },
     document: { baseURI: 'https://example.org/' },

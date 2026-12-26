@@ -2,6 +2,7 @@ package imagegen
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -11,12 +12,23 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/frameless-lab/tokilife/internal/config"
 )
 
 const (
-	SeedreamTier1PixelLimit = 2_610_000
-	Seedream55MinPixels     = 921_600
-	Seedream55MaxPixels     = 8_294_400
+	SeedreamUnitsPerCNY        int64 = 10_000
+	Seedream55InputImageUnits  int64 = 500 // ¥0.05 per input reference image
+	SeedreamTier1PixelLimit          = 2_610_000
+	Seedream55Tier1PixelLimit        = 2_610_000 // <= 2.61M px (1K-1.5K): ¥0.13
+	Seedream55Tier2PixelLimit        = 4_630_000 // <= 4.63M px (2K): ¥0.23
+	Seedream55Tier3PixelLimit        = 8_300_000 // <= 8.30M px (UHD): ¥0.52
+	Seedream55Tier1OutputUnits int64 = 1_300
+	Seedream55Tier2OutputUnits int64 = 2_300
+	Seedream55Tier3OutputUnits int64 = 5_200
+	Seedream55MinPixels              = 921_600
+	Seedream55MaxPixels              = 8_300_000
+	Seedream55DefaultModel           = config.DefaultV2GenerationModel
 )
 
 var (
@@ -48,39 +60,143 @@ func ParseSizePixels(size string) int {
 	}
 }
 
+// SeedreamUsage holds parsed Volcano Engine Ark usage fields from /api/v3/images/generations.
+type SeedreamUsage struct {
+	InputImages     int
+	HasInputImages  bool
+	GeneratedImages int
+	HasGenerated    bool
+}
+
+// SeedreamPricing holds pure-integer tiered pricing breakdown (1 CNY = 10000 units).
+type SeedreamPricing struct {
+	InputImages     int
+	GeneratedImages int
+	Pixels          int
+	OutputTier      string
+	InputUnits      int64
+	OutputUnitPrice int64
+	OutputUnits     int64
+	TotalUnits      int64
+	TotalCNY        float64
+	Warnings        []string
+}
+
+func parseUsageNonNegInt(v any) (int, bool) {
+	switch x := v.(type) {
+	case int:
+		if x >= 0 {
+			return x, true
+		}
+	case int64:
+		if x >= 0 {
+			return int(x), true
+		}
+	case float64:
+		if !math.IsNaN(x) && !math.IsInf(x, 0) && x >= 0 {
+			return int(math.Round(x)), true
+		}
+	case json.Number:
+		if n, err := x.Int64(); err == nil && n >= 0 {
+			return int(n), true
+		}
+	}
+	return 0, false
+}
+
+// ParseSeedreamUsage extracts usage.input_images and usage.generated_images from an Ark response.
+func ParseSeedreamUsage(resp map[string]any) SeedreamUsage {
+	if resp == nil {
+		return SeedreamUsage{}
+	}
+	usageMap, ok := resp["usage"].(map[string]any)
+	if !ok || usageMap == nil {
+		return SeedreamUsage{}
+	}
+	var out SeedreamUsage
+	if n, ok := parseUsageNonNegInt(usageMap["input_images"]); ok {
+		out.InputImages = n
+		out.HasInputImages = true
+	}
+	if n, ok := parseUsageNonNegInt(usageMap["generated_images"]); ok {
+		out.GeneratedImages = n
+		out.HasGenerated = true
+	}
+	return out
+}
+
+// EstimateSeedream55Units computes Seedream 5.5 tiered pricing in integer units (1 CNY = 10000 units).
+// Generated count <= 0 charges 0. Pixels > 8,300,000 fall back to the top tier (¥0.52/image) with a warning.
+func EstimateSeedream55Units(inputImages, generatedImages, pixels int) SeedreamPricing {
+	if inputImages < 0 {
+		inputImages = 0
+	}
+	if generatedImages <= 0 {
+		return SeedreamPricing{
+			InputImages:     inputImages,
+			GeneratedImages: 0,
+			Pixels:          pixels,
+			OutputTier:      "none",
+		}
+	}
+	var outUnit int64
+	var tier string
+	var warnings []string
+	switch {
+	case pixels <= 0 || pixels <= Seedream55Tier1PixelLimit:
+		outUnit = Seedream55Tier1OutputUnits
+		tier = "1k_1.5k"
+	case pixels <= Seedream55Tier2PixelLimit:
+		outUnit = Seedream55Tier2OutputUnits
+		tier = "2k"
+	case pixels <= Seedream55Tier3PixelLimit:
+		outUnit = Seedream55Tier3OutputUnits
+		tier = "uhd"
+	default:
+		outUnit = Seedream55Tier3OutputUnits
+		tier = "uhd_cap"
+		warnings = append(warnings, fmt.Sprintf("输出像素（%d px）超过 8,300,000 超清上限，已按最高档 ¥0.52/张保底估算，实际扣费以火山引擎费用中心账单为准。", pixels))
+	}
+	inputUnits := int64(inputImages) * Seedream55InputImageUnits
+	outputUnits := int64(generatedImages) * outUnit
+	totalUnits := inputUnits + outputUnits
+	return SeedreamPricing{
+		InputImages:     inputImages,
+		GeneratedImages: generatedImages,
+		Pixels:          pixels,
+		OutputTier:      tier,
+		InputUnits:      inputUnits,
+		OutputUnitPrice: outUnit,
+		OutputUnits:     outputUnits,
+		TotalUnits:      totalUnits,
+		TotalCNY:        float64(totalUnits) / float64(SeedreamUnitsPerCNY),
+		Warnings:        warnings,
+	}
+}
+
+func isBuiltinSeedream55Model(model string) bool {
+	low := strings.ToLower(strings.TrimSpace(model))
+	return low == "" || low == Seedream55DefaultModel || strings.Contains(low, "5-5") || strings.Contains(low, "5.5")
+}
+
 type seedreamProfile struct {
-	Family               string
-	FixedOutputCNY       float64
-	TransparentOutputCNY float64
-	OutputCNY            float64
-	Tiered               bool
-	SupportsTransparent  bool
+	Family              string
+	CustomModel         bool
+	SupportsTransparent bool
 }
 
 func resolveSeedreamProfile(model string) seedreamProfile {
-	low := strings.ToLower(strings.TrimSpace(model))
-	if strings.Contains(low, "5-5") || strings.Contains(low, "5.5") {
+	if isBuiltinSeedream55Model(model) {
 		return seedreamProfile{
-			Family:               "5.5",
-			FixedOutputCNY:       0.23,
-			TransparentOutputCNY: 0.30,
-			Tiered:               false,
-			SupportsTransparent:  true,
-		}
-	}
-	if strings.Contains(low, "5-0-pro") || strings.Contains(low, "5.0-pro") {
-		return seedreamProfile{
-			Family:              "pro",
-			OutputCNY:           0.30,
-			Tiered:              true,
-			SupportsTransparent: false,
+			Family:              "5.5",
+			CustomModel:         false,
+			SupportsTransparent: true,
 		}
 	}
 	return seedreamProfile{
-		Family:              "flash",
-		FixedOutputCNY:      0.12,
-		Tiered:              false,
-		SupportsTransparent: false,
+		Family:              "custom",
+		CustomModel:         true,
+		SupportsTransparent: true,
 	}
 }
 
@@ -134,7 +250,7 @@ func WithRetryBaseDuration(d time.Duration) ProviderOption {
 	return func(o *providerOptions) { o.retryBaseDur = d }
 }
 
-// VolcengineSeedreamProvider implements Volcano Engine Ark Seedream 5.5 / 5.0-pro / 5.0-flash.
+// VolcengineSeedreamProvider implements Volcano Engine Ark Seedream 5.5 flagship (and custom model IDs).
 type VolcengineSeedreamProvider struct {
 	cfg  ProviderConfig
 	opts providerOptions
@@ -146,17 +262,15 @@ func (p *VolcengineSeedreamProvider) Model() string { return p.cfg.Model }
 func (p *VolcengineSeedreamProvider) validateAndWarn(size string, transparent bool) ([]string, error) {
 	prof := resolveSeedreamProfile(p.cfg.Model)
 	if transparent && !prof.SupportsTransparent {
-		return nil, fmt.Errorf("模型 %s 不支持多图透明底 (transparent=true)；请改用 doubao-seedream-5-5-261028", p.cfg.Model)
+		return nil, fmt.Errorf("模型 %s 不支持多图透明底 (transparent=true)；请改用 %s", p.cfg.Model, Seedream55DefaultModel)
 	}
 	pixels := ParseSizePixels(size)
 	var warnings []string
-	if prof.Family == "5.5" && pixels > 0 {
-		if pixels < Seedream55MinPixels || pixels > Seedream55MaxPixels {
-			return nil, fmt.Errorf("模型 %s 尺寸 %s (%d px) 超出合法像素范围 [%d, %d]", p.cfg.Model, size, pixels, Seedream55MinPixels, Seedream55MaxPixels)
-		}
+	if prof.Family == "5.5" && pixels > 0 && pixels < Seedream55MinPixels {
+		return nil, fmt.Errorf("模型 %s 尺寸 %s (%d px) 低于最小合法像素 %d", p.cfg.Model, size, pixels, Seedream55MinPixels)
 	}
-	if prof.Tiered && pixels > SeedreamTier1PixelLimit {
-		warnings = append(warnings, fmt.Sprintf("警告: 模型 %s 尺寸 %s (%d px) 超过 2.61M 分档阈值，费用将跃升约 2 倍", p.cfg.Model, size, pixels))
+	if prof.CustomModel {
+		warnings = append(warnings, fmt.Sprintf("当前使用自定义模型 %s，预估费用按 Seedream 5.5 阶梯价安全估算，实际费用以服务商账单为准。", p.cfg.Model))
 	}
 	return warnings, nil
 }
@@ -174,22 +288,9 @@ func (p *VolcengineSeedreamProvider) EstimateCost(count int, size string, transp
 		return CostEstimate{}, err
 	}
 	pixels := ParseSizePixels(size)
-
-	var outputCNY float64
-	tierMult := 1.0
-	if !prof.Tiered {
-		if transparent && prof.TransparentOutputCNY > 0 {
-			outputCNY = prof.TransparentOutputCNY
-		} else {
-			outputCNY = prof.FixedOutputCNY
-		}
-	} else {
-		if pixels > SeedreamTier1PixelLimit {
-			tierMult = 2.0
-		}
-		outputCNY = prof.OutputCNY * tierMult
-	}
-	perImage := round4(outputCNY)
+	perShot := EstimateSeedream55Units(refCount, 1, pixels)
+	warnings = append(warnings, perShot.Warnings...)
+	totalUnits := perShot.TotalUnits * int64(count)
 	proxyMode := p.cfg.ProxyMode
 	if proxyMode == "" {
 		proxyMode = "direct"
@@ -202,10 +303,13 @@ func (p *VolcengineSeedreamProvider) EstimateCost(count int, size string, transp
 		RefCount:       refCount,
 		Size:           size,
 		Pixels:         pixels,
-		TierMultiplier: tierMult,
+		OutputTier:     perShot.OutputTier,
+		TierMultiplier: 1.0,
 		Transparent:    transparent,
-		UnitPriceCNY:   perImage,
-		TotalCNY:       round4(perImage * float64(count)),
+		UnitPriceCNY:   perShot.TotalCNY,
+		UnitPriceUnits: perShot.TotalUnits,
+		TotalCNY:       float64(totalUnits) / float64(SeedreamUnitsPerCNY),
+		TotalUnits:     totalUnits,
 		Currency:       "CNY",
 		ProxyMode:      proxyMode,
 		Warnings:       warnings,
@@ -304,19 +408,48 @@ func (p *VolcengineSeedreamProvider) Generate(ctx context.Context, req GenerateR
 		return &GenerateResult{OK: false, Provider: p.Name(), Model: p.cfg.Model, ElapsedSeconds: time.Since(t0).Seconds(), Error: err.Error()}, err
 	}
 
+	usage := ParseSeedreamUsage(resp)
+	inputImages := len(encodedRefs)
+	usageSource := "fallback"
+	if usage.HasInputImages {
+		inputImages = usage.InputImages
+		usageSource = "response"
+	}
+	generatedImages := 1
+	if usage.HasGenerated {
+		generatedImages = usage.GeneratedImages
+		usageSource = "response"
+	}
+	actualPixels := 0
+	if val := ValidateImageFile(saved); val.Valid && val.Width > 0 && val.Height > 0 {
+		actualPixels = val.Width * val.Height
+	}
+	if actualPixels <= 0 {
+		actualPixels = ParseSizePixels(size)
+	}
+	actualPricing := EstimateSeedream55Units(inputImages, generatedImages, actualPixels)
+	warnings := append([]string(nil), est.Warnings...)
+	warnings = append(warnings, actualPricing.Warnings...)
+
 	return &GenerateResult{
 		OK:               true,
 		Provider:         p.Name(),
 		Model:            p.cfg.Model,
 		OutputPath:       saved,
 		ElapsedSeconds:   round4(time.Since(t0).Seconds()),
-		EstimatedCostCNY: est.TotalCNY,
+		EstimatedCostCNY: actualPricing.TotalCNY,
 		Currency:         "CNY",
 		Metadata: map[string]any{
-			"endpoint":   p.cfg.BaseURL,
-			"ref_count":  len(encodedRefs),
-			"proxy_mode": est.ProxyMode,
-			"warnings":   est.Warnings,
+			"endpoint":               p.cfg.BaseURL,
+			"ref_count":              inputImages,
+			"usage_input_images":     inputImages,
+			"usage_generated_images": generatedImages,
+			"usage_source":           usageSource,
+			"output_pixels":          actualPixels,
+			"output_tier":            actualPricing.OutputTier,
+			"estimated_units":        actualPricing.TotalUnits,
+			"proxy_mode":             est.ProxyMode,
+			"warnings":               warnings,
 		},
 		Message: "generated via " + p.Name(),
 	}, nil
@@ -324,11 +457,11 @@ func (p *VolcengineSeedreamProvider) Generate(ctx context.Context, req GenerateR
 
 // GenericCloudProvider implements minimax_h3, openai_gpt_image, and openai_compatible.
 type GenericCloudProvider struct {
-	name            string
-	defaultProxy    string
-	defaultKeyEnv   string
-	cfg             ProviderConfig
-	opts            providerOptions
+	name          string
+	defaultProxy  string
+	defaultKeyEnv string
+	cfg           ProviderConfig
+	opts          providerOptions
 }
 
 func (p *GenericCloudProvider) Name() string  { return p.name }
@@ -523,9 +656,7 @@ func CreateProvider(providerName string, cfg *ProvidersConfigFile, modelOverride
 		if pc.BaseURL == "" {
 			pc.BaseURL = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
 		}
-		if pc.Model == "" {
-			pc.Model = "doubao-seedream-5-0-flash-260915"
-		}
+		pc.Model = config.NormalizeGenerationModel(pc.Model)
 		if pc.APIKeyEnv == "" {
 			pc.APIKeyEnv = "ARK_API_KEY"
 		}

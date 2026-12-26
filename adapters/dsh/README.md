@@ -1,66 +1,50 @@
-# Feiyu Virtual Life · DSH 插件（`adapters/dsh/`）
+# TokiLife · DSH 相册接入
 
-> **任务单**：`V1-002-DSH`
-> **已对齐契约**：Feiyu Core HTTP API v1（修订 `v1-r2`，SHA-256: `dc91ef89d1c778551c69889a306b947bd491bffdd97ad4732935ab61b95d988b`）
-> **包名**：`dsh-tokilife`（开发仓 manifest 仍为 `@local/dsh-feiyu-virtual-life`，正式元数据由打包脚本生成）
+Windows x64 发行包名为 `dsh-tokilife`。插件为已有会话接入角色相册，原有的人格、记忆与作息由宿主维护。安装包、旧版迁移与回滚见[安装指南](INSTALL_AND_ROLLBACK.md)。
 
-## 安装
+## 让已有会话使用相册
 
-在 DeepSeek Harness 中安装正式版：
+1. 在 DSH「设置 → TokiLife」点击「打开相册中心」。插件页还可调整聊天显示模式。默认本机服务使用回环地址，Core 为 `:7866`，相册中心为 `:7867`。请从插件页进入已授权的管理会话。
+2. 在「角色管理」新建角色相册或导入角色包。导入本地日常照片无需生图 Key。旧版图库可先预览再导入，导入后请检查「相册策略」的分享开关。
+3. 打开「聊天接入」，选中目标角色，点击「调整权限」并保存。在「最近会话」找到目标对话并绑定。离线会话可待下次打开后挂载工具。绑定的 DSH 会话需使用标准模式（`standard`）或未限制工具白名单的预设；DSH 纯聊天（`chat`）预设仅放行联网工具，会拦截相册工具并由插件给出受限提示。
+4. 在该会话中试试「找找窗边的照片」和「把这张发给我」。仅搜索时不会发图。多条会话可绑定同一本相册，解绑其中一条会保留照片与聊天记录。
 
-> 请用 plugin_manager 的 install_bundle 安装 `dsh-tokilife@1.1.0`，安装完成后告诉我是否要重启 DSH。
+## 工具与授权
 
-也可以在 DSH 插件页的「添加插件」里直接填写 `dsh-tokilife@1.1.0`。安装后请在插件列表启用 **TokiLife**（首次安装可能默认关闭），按提示重启 DSH，并新建「TokiLife 虚拟生活」会话。Core 和 Studio 由插件自动启动。首次启动且图库为空时，会自动初始化包内 `assets-sample` 的 37 张图片，无需生图 Key 即可直接试「试穿春日约会风」。可在 Studio 替换或导入自己的照片。
+| 模型工具 | 所需权限 | 作用 |
+| --- | --- | --- |
+| `album_search` | `read` | 查阅授权相册，取得候选照片 |
+| `album_share` | `deliver` | 明确分享候选照片，受相册分享策略限制 |
+| `album_request_image` | `request_image` | 申请按需补图，受补图开关、授权和预算约束，可能计费 |
 
-## 这个包在 DSH 里是什么
+宿主按会话挂载工具，每次调用复核会话、绑定与角色授权。更换相册或解绑后，旧候选引用失效。生成完成后不会自动发图。投递结果不明时不会自动重复发送。
 
-一个 bundle 同时给出两样东西：
+### 共享照片与会话去重
 
-| 组成 | 作用 |
-| :--- | :--- |
-| Host 插件行 `feiyu-virtual-life-host` | 常驻一次，托管本机 Go 服务并提供设置页路由 `/api/tokilife/status|probe|toggle`，供「设置 → TokiLife」面板读取连通状态与总开关；不碰任何会话回合。 |
-| Preset 行 `preset-feiyu-life-poc` | 一个独立 Agent Preset，内含本插件（`role: 'preset'`）+ 人格 + 时间上下文；插件只对这个 Preset 组合出来的会话做生活状态注入与发图。 |
+多个会话可复用同一授权相册里已有和新拍的日常照。角色 ID 不能代替授权。插件从可信会话标识生成 `session_ref`，在搜索、分享和回执中使用同一引用，模型无需填写。候选引用和本地分享账本的操作键都区分会话。
 
-## 随 DSH 启动 Go 服务
+同一照片版本在 A 发过后，A 中的搜索会标记为已分享，重发需要本会话的原投递凭据。B 仍可搜到并首次分享这张照片。Core 永久保留两次投递记录，宿主决定是否延续聊天记忆。日常分享次数按相册的滚动时间窗累计，每日补图张数和费用预算也由同一相册的会话共用，换会话不会重置。
 
-安装并配置好插件后，打开 DSH 即可使用。Host 默认开启 `autoStartCore`，先探测 Core，空闲时隐藏启动 `tokilife serve`。Core 和 Studio 默认分别监听 `127.0.0.1:7866` 和 `127.0.0.1:7865`。已有 Core 时直接复用，已有 Studio 时仅启动 Core。远程服务由部署方管理。聊天预设不会另起进程。
+## 工坊与费用
 
-退出 DSH 或卸载 Host 时，插件关闭自己创建的进程的标准输入管道。即使宿主异常退出，Go 也会通过管道关闭事件停止监听。独立运行的服务不受影响。仅关闭窗口、DSH 仍在托盘运行时，服务继续可用。
+在相册中心的内嵌「生图工坊」中核对目标相册，再选择要保存的成片。独立工坊（`http://127.0.0.1:7865`）可单独制作图片，成片需另行导入目标相册。
 
-将 Host 的 `autoStartCore` 设置为 `false` 可关闭随宿主启动。仍可以通过设置页手动启动。若 Core 拒绝鉴权，检查 Host 和 Preset 配置的 `credentialsFile` 是否一致。若遇到写入权限错误，检查程序部署位置及当前用户对状态和工作目录的写权限。无需删除 `.writer.lock` 或重置相册。
+| 阶段 | 火山方舟默认模型 | 估算费用（公开刊例价） | 输出 |
+| --- | --- | --- | --- |
+| 01 正脸锚图 | Seedream 5.5 旗舰 | 约 ¥0.23/张（2 图参考） | 1536×1536（保存为角色参考图，不参与聊天发图） |
+| 02 全身透明立绘 | Seedream 5.5 旗舰 | 约 ¥0.23–¥0.28/张（2–3 图参考） | 1280×1920，RGBA（保存为角色参考图，不参与聊天发图） |
+| 03 第一人称自拍 | Seedream 5.5 旗舰 | 约 ¥0.23/张（2 图参考） | 1200×1600，3:4 竖屏，前置镜头，设备在画外 |
+| 04 第一人称随手拍 | Seedream 5.5 旗舰 | 约 ¥0.23–¥0.28/张（2–3 图参考） | 1200×1600，3:4 竖屏，顺应空镜透视的不露脸 POV |
 
-`role` 是本包的挂载角色开关（`both` / `host` / `preset`，缺省 `both` 兼容旧配置）。**同一个 profile 里只能有一行负责路由**：两行都带路由会让 `/api/*` 重复注册；两行都做注入会让每轮对话跑两次状态请求。
+四步流程与聊天异步补图统一内置 **Seedream 5.5 旗舰（`doubao-seedream-5-5-261028`）**，按「每张输入参考图 ¥0.05 + 输出总像素分档（`<= 261 万像素` ¥0.13 / `261 万–463 万像素` ¥0.23 / `> 463 万像素` ¥0.52）」动态估算。**费用按火山方舟 Seedream 5.5 公开刊例价结合参考图张数与输出分辨率估算，实际扣费以火山引擎费用中心账单（含套餐包/代金券/折扣）为准。**
 
-## 展示信息（DSH 插件页要读的）
+相册中心「系统设置」默认内置火山方舟 `doubao-seedream-5-5-261028`，进阶用户可在「高级选项」中填写自定义接入点或模型 ID（自定义模型实际费用以服务商账单为准）。**「测试接口」会发起一次真实收费的 1024×1024 生图（Seedream 5.5 无参考图估算 ¥0.13）。** 可先测试未保存的配置，非回环接入点必须使用 HTTPS。Key 留空或显示掩码时沿用已保存的 Key，跨源使用前须确认目标地址。测试图只在内存中校验，不落盘、不入库。确认后手动保存配置，无需重启。聊天补图需要另行授权。
 
-- `locale/zh.json`、`locale/en.json`：`meta.title` / `meta.description` / `meta.detail`。
-- `icon.svg`：36×36 插件图标，经 `./icon` 导出。
-- `docs/DETAIL.md`（中文）、`docs/DETAIL.en.md`（英文）：各含一张 `preview.svg` 特性图。
-- `index.js` 导出 `Config`：插件行的配置页可改 Core 地址、角色、取图模式、素材目录与超时。`schemastery` 拿不到时 `Config` 为 `undefined`，插件照常加载，只是没有配置页（见 `src/hostdeps.js`）。
+## 运行与维护
 
-## 设计要点（严格对齐 `v1-r2`）
+- 默认本机安装由 Host 自动准备凭据并启动服务。自管服务可设置 `autoStartCore: false`，核对 [config.example.yaml](config.example.yaml) 中的地址和凭据文件。宿主凭据 `v2HostToken` 与管理员凭据分开保管。
+- 绑定默认存放在 `shareStatePath` 同目录下的 `session-bindings.json`，可由 `sessionBindingsPath` 指定。改绑或解绑时如遇 `binding_changed`，刷新后重新确认。
+- 图片传输支持 `same_machine_local`、`host_file` 与 `remote_ephemeral_url`。使用 `host_file` 时，消息中可能保留本机路径，分享截图和记录前请检查。
+- 旧预设仅用于恢复历史会话。升级后需手动绑定目标会话，旧全局角色配置不会自动授予权限。
 
-1. **纯文本模型一等公民**：零 Tool Calling 依赖、零 Vision 依赖，不引入 MCP；`tokilife_render_scene` 只是可选工具。
-2. **作用域隔离**：Cordis 的 `agent/pre-step` 按 scope 派发，所以注入实例必须在 Preset 内；Host 行只做路由。
-3. **两段式确定性出图**：`agent/pre-step` 调一次 `POST /v1/life/evaluate`（幂等键 `dsh:<sessionId>:turn:<turn>`）注入文字上下文；`agent/turn-stopping` 在回复结束后写入配平的合成步（`step/start → assistant/message → step/end`，Markdown 图片）。
-4. **图片传输**。两种同机配置都需要 Core 允许返回 `verified_local_path`，并校验真实路径、文件类型和 `allowedAssetRoots`。校验失败时释放预留，只保留文字。
-   - `same_machine_local` 默认供桌面端使用。优先写入 Core 的持久链接，缺少有效链接时使用已校验的文件路径。
-   - `host_file` 适用于 DSH Go 远程连接电脑的会话。将 Preset 内的 `mediaMode` 设为 `host_file`，或在本机 `credentialsFile` 中添加 `"mediaMode": "host_file"` 覆盖同机默认值。完整退出并重开 DSH。手机通过已连接的电脑读取图片，Core 仍只需监听回环地址。请确保会话工作区可读取素材和补图目录。**新消息会保存图片绝对路径**，分享聊天记录时请留意。发给模型前会移除图片链接。旧消息仍使用原链接，可在原会话中请求重发。
-   - `remote_ephemeral_url`：传 `include_verified_local_path: false`，把 Core 的相对签名 `media_url` 拼上 origin，用无 `Authorization` 头的 `GET` 探活再渲染（默认 120 秒 TTL）。
-5. **Delivery 生命周期**：`confirm` / `release` / `unknown` 均为无请求体 POST，严格匹配大写枚举 `RESERVED / UNKNOWN / CONFIRMED / RELEASED`；状态不明时显式 `unknown`，绝不盲目重试追发。
-
-## 运行离线单测
-
-```powershell
-node --test adapters\dsh\test\plugin.test.js
-```
-
-## 安装与验证
-
-见 [INSTALL_AND_ROLLBACK.md](INSTALL_AND_ROLLBACK.md)。要点：**改完包内任何 `.js` 或 `cordis.patch.yml` 后必须重启 DSH**，运行中的进程不会重新导入模块生成。
-
-本地安装包与 npm 一句话安装的关系、包名迁移涉及的文件和发布验收见 [DSH bundle 发布说明](docs/PUBLISHING.md)。
-
-## 对镜试穿
-
-更新 Core 和插件后，使用 tokilife_render_scene。查询衣橱传 mode=wardrobe，临时试穿传 mode=try_on 与 outfit_hint，明确选定才传 mode=wear。日程场景传 mode=scene 和 scene_hint。工具每轮合并为一次评估。缺图时只回复文字。外部插件提供日程时，建议 injectContext=false、appendMode=tool_only。详见 [Core 协议](../../docs/CORE_HTTP_API_CONTRACT.md#衣橱与场景优先)。
+[安装与回滚](INSTALL_AND_ROLLBACK.md) · [打包与验证](docs/PUBLISHING.md)

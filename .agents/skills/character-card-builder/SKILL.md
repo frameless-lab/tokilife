@@ -7,7 +7,7 @@ description: >
 
 # Character Card Builder
 
-按需完成阶段 0–4。先读[公开工作流与预算](../../../docs/SEEDREAM_CHARACTER_PIPELINE.md)，出图时按阶段复制[提示词模板](references/seedream-stage-prompts.md)。默认使用 [Go Studio](../../../README.md#独立-core-http-服务) 的火山方舟配方。无人值守批次或人工制作单文件见[离线工具边界](../../../docs/GO_RUNTIME_AUDIT.md#仍有用途的-python-文件)。
+按需完成阶段 0–4。先读[公开工作流与预算](../../../docs/SEEDREAM_CHARACTER_PIPELINE.md)，出图时按阶段复制[提示词模板](references/seedream-stage-prompts.md)。默认使用 [Go Studio](../../../README.md#独立-core-http-服务) 的火山方舟配方；批次制作使用 Go Studio 的「批次 JSON」，旧工具迁移见[Go 运行与旧架构审计](../../../docs/GO_RUNTIME_AUDIT.md#旧工具迁移)。
 
 ## 入口红绿灯
 

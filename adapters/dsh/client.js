@@ -18,8 +18,306 @@ window.__ModuleLoader__.load({
         headers: body ? { 'content-type': 'application/json' } : undefined,
         body: body ? JSON.stringify(body) : undefined,
       })
-      if (!res.ok) throw new Error('HTTP ' + res.status)
-      return res.json()
+      let data = null
+      try {
+        data = await res.json()
+      } catch {}
+      if (!res.ok) {
+        const message = data?.error || data?.detail || ('HTTP ' + res.status)
+        const error = new Error(message)
+        error.status = res.status
+        error.code = data?.code || ''
+        error.data = data
+        throw error
+      }
+      return data ?? {}
+    }
+
+    // Filled by apply(ctx); only a hint for ordering/marking the current
+    // session. Binding operations always validate and pass the full id.
+    let currentSessionProvider = () => ''
+
+    // -------------------------------------------------------------------------
+    // Sidebar session badge (sidebar.session.row.trailing)
+    // One shared in-memory snapshot feeds every session row; polling only runs
+    // while a session row or active chat is subscribed.
+    // -------------------------------------------------------------------------
+    const BINDING_MARKS_POLL_MS = 4000
+    const SESSION_MARK_LABEL = '已接入 TokiLife 相册'
+    const SIDEBAR_MARK_STORAGE_KEY = 'tokilife:sidebar-mark-enabled'
+    const PROJECT_LINKS = [
+      { id: 'repo', label: 'GitHub 仓库 ↗', href: 'https://github.com/frameless-lab/tokilife' },
+      { id: 'docs', label: '使用文档 ↗', href: 'https://github.com/frameless-lab/tokilife#readme' },
+      { id: 'issues', label: '问题反馈 ↗', href: 'https://github.com/frameless-lab/tokilife/issues' },
+      { id: 'license', label: 'MIT 许可证 ↗', href: 'https://github.com/frameless-lab/tokilife/blob/main/LICENSE' },
+    ]
+    const sidebarMarkPrefListeners = new Set()
+
+    function readSidebarMarkEnabled() {
+      try {
+        const raw = window.localStorage?.getItem?.(SIDEBAR_MARK_STORAGE_KEY)
+        if (raw === '0' || raw === 'false') return false
+      } catch {}
+      return true
+    }
+
+    function writeSidebarMarkEnabled(enabled) {
+      const next = Boolean(enabled)
+      try {
+        window.localStorage?.setItem?.(SIDEBAR_MARK_STORAGE_KEY, next ? '1' : '0')
+      } catch {}
+      for (const listener of [...sidebarMarkPrefListeners]) {
+        try { listener(next) } catch {}
+      }
+      return next
+    }
+
+    function subscribeSidebarMarkPref(listener) {
+      if (typeof listener !== 'function') return () => {}
+      sidebarMarkPrefListeners.add(listener)
+      return () => { sidebarMarkPrefListeners.delete(listener) }
+    }
+    // Same geometry and palette as adapters/dsh/icon.svg, rendered as inline
+    // React SVG elements (no data: URL image, so Electron CSP cannot block it).
+    const SESSION_MARK_ICON_PATHS = {
+      ring: 'M19 57a51 51 0 1 1 51 51C51 108 44 103 45 94S58 80 72 86',
+      cat: 'M46 106C19 104-1 84 9 66Q8 56 11 48Q14 44 23 57Q31 54 40 58Q52 43 53 52Q55 61 52 69',
+      face: 'M16 79Q20 85 25 79M35 80Q39 86 44 80M54 39L71 53L93 36',
+      spark: 'M14 15Q15 23 23 24Q15 25 14 33Q13 25 5 24Q13 23 14 15Z',
+    }
+
+    const bindingMarkListeners = new Set()
+    let bindingMarkSnapshot = { ids: new Set(), loaded: false }
+    let bindingMarkTimer = null
+    let bindingMarkAbort = null
+    let bindingMarkRequest = null
+
+    function sessionMarkKeys(sessionId) {
+      const raw = typeof sessionId === 'string' ? sessionId.trim() : ''
+      if (!raw) return []
+      const bare = raw.startsWith('session-') ? raw.slice('session-'.length) : ''
+      return bare && bare !== raw ? [raw, bare] : [raw]
+    }
+
+    function normalizeBindingMarks(sessionIds) {
+      const marks = new Set()
+      if (!Array.isArray(sessionIds)) return marks
+      for (const sessionId of sessionIds) {
+        for (const key of sessionMarkKeys(sessionId)) marks.add(key)
+      }
+      return marks
+    }
+
+    function hasBindingMark(ids, sessionId) {
+      if (!ids || ids.size === 0) return false
+      for (const key of sessionMarkKeys(sessionId)) {
+        if (ids.has(key)) return true
+      }
+      return false
+    }
+
+    function getBindingMarkSnapshot() {
+      return bindingMarkSnapshot
+    }
+
+    function refreshBindingMarks() {
+      if (bindingMarkListeners.size === 0) return Promise.resolve(bindingMarkSnapshot)
+      if (bindingMarkRequest) return bindingMarkRequest
+      const controller = typeof AbortController === 'function' ? new AbortController() : null
+      bindingMarkAbort = controller
+      const request = Promise.resolve().then(async () => {
+        try {
+          const res = await fetch(API + '/binding-marks', {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { accept: 'application/json' },
+            referrerPolicy: 'no-referrer',
+            signal: controller?.signal,
+          })
+          if (controller?.signal?.aborted) return getBindingMarkSnapshot()
+          let data = null
+          try { data = await res.json() } catch {}
+          if (controller?.signal?.aborted || !res.ok || data?.ok !== true) return getBindingMarkSnapshot()
+          const next = { ids: normalizeBindingMarks(data.sessionIds), fullIds: new Set(data.sessionIds || []), loaded: true }
+          bindingMarkSnapshot = next
+          for (const listener of [...bindingMarkListeners]) {
+            try { listener() } catch {}
+          }
+          return next
+        } catch {
+          return getBindingMarkSnapshot()
+        }
+      }).finally(() => {
+        if (bindingMarkRequest === request) bindingMarkRequest = null
+        if (bindingMarkAbort === controller) bindingMarkAbort = null
+      })
+      bindingMarkRequest = request
+      return request
+    }
+
+    function stopBindingMarkPolling() {
+      if (bindingMarkTimer !== null) {
+        clearInterval(bindingMarkTimer)
+        bindingMarkTimer = null
+      }
+      bindingMarkSnapshot = { ids: new Set(), loaded: false }
+      const controller = bindingMarkAbort
+      bindingMarkAbort = null
+      bindingMarkRequest = null
+      if (controller) {
+        try { controller.abort() } catch {}
+      }
+    }
+
+    function startBindingMarkPolling() {
+      if (bindingMarkTimer !== null) return
+      refreshBindingMarks()
+      bindingMarkTimer = setInterval(() => {
+        refreshBindingMarks()
+      }, BINDING_MARKS_POLL_MS)
+    }
+
+    function subscribeBindingMarks(listener) {
+      if (typeof listener !== 'function') return () => {}
+      const wasIdle = bindingMarkListeners.size === 0
+      bindingMarkListeners.add(listener)
+      if (wasIdle) startBindingMarkPolling()
+      return () => {
+        if (!bindingMarkListeners.delete(listener)) return
+        if (bindingMarkListeners.size === 0) stopBindingMarkPolling()
+      }
+    }
+
+    function useBindingMarks() {
+      const [snapshot, setSnapshot] = React.useState(getBindingMarkSnapshot)
+      React.useEffect(
+        () => subscribeBindingMarks(() => setSnapshot(getBindingMarkSnapshot())),
+        [],
+      )
+      return snapshot
+    }
+
+    function SessionMark({ sessionId }) {
+      const snapshot = useBindingMarks()
+      const [markEnabled, setMarkEnabled] = React.useState(readSidebarMarkEnabled)
+      React.useEffect(() => subscribeSidebarMarkPref(setMarkEnabled), [])
+      if (!markEnabled || !hasBindingMark(snapshot.ids, sessionId)) return null
+      return h(
+        'span',
+        {
+          'data-tokilife-session-mark': '1',
+          role: 'img',
+          title: SESSION_MARK_LABEL,
+          'aria-label': SESSION_MARK_LABEL,
+          style: {
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '22px',
+            height: '22px',
+            flexShrink: 0,
+            borderRadius: '6px',
+            overflow: 'hidden',
+            verticalAlign: 'middle',
+            cursor: 'default',
+            userSelect: 'none',
+          },
+        },
+        h(
+          'svg',
+          {
+            'data-tokilife-session-mark-icon': '1',
+            viewBox: '0 0 128 128',
+            width: 20,
+            height: 20,
+            'aria-hidden': 'true',
+            focusable: 'false',
+            style: {
+              width: '20px',
+              height: '20px',
+              display: 'block',
+              borderRadius: '5px',
+              flexShrink: 0,
+            },
+          },
+          h('rect', { key: 'bg', width: 128, height: 128, rx: 28, fill: '#0d1018' }),
+          h(
+            'g',
+            { key: 'art', transform: 'translate(0, 6)' },
+            h(
+              'g',
+              {
+                key: 'lines',
+                fill: 'none',
+                stroke: '#f7f8fc',
+                strokeWidth: 5.2,
+                strokeLinecap: 'round',
+                strokeLinejoin: 'round',
+              },
+              h('path', { key: 'ring', d: SESSION_MARK_ICON_PATHS.ring }),
+              h('path', { key: 'cat', d: SESSION_MARK_ICON_PATHS.cat }),
+              h('path', { key: 'face', d: SESSION_MARK_ICON_PATHS.face }),
+            ),
+            h('circle', { key: 'eye', cx: 71, cy: 53, r: 4.7, fill: '#ffbc5a' }),
+            h('path', {
+              key: 'spark',
+              d: SESSION_MARK_ICON_PATHS.spark,
+              fill: '#62baff',
+              stroke: '#62baff',
+              strokeLinejoin: 'round',
+              strokeWidth: 1.8,
+            }),
+          ),
+        ),
+      )
+    }
+
+    const BINDING_STATUS_META = {
+      mounted: { label: '已生效', tone: 'ok', hint: '这个会话已经可以查看和分享相册里的照片。' },
+      saved_pending: { label: '下次对话生效', tone: 'idle', hint: '绑定已保存，下次对话开始时会自动生效。' },
+      offline_waiting: { label: '离线等待', tone: 'idle', hint: '会话当前离线，重新打开后会自动生效，不用重复绑定。' },
+      auth_expired: { label: '授权失效', tone: 'warn', hint: '对应相册还没有开启聊天权限，或权限已失效，需要重新保存权限后刷新。' },
+      mount_failed: { label: '接入失败', tone: 'warn', hint: '这次没能接入相册，请稍后重试或重新绑定。' },
+    }
+
+    function bindingStatusMeta(status) {
+      return BINDING_STATUS_META[status] || { label: status || '状态未知', tone: 'idle', hint: '' }
+    }
+
+    function BindingStatusBadge({ status, theme, title }) {
+      const meta = bindingStatusMeta(status)
+      const warn = meta.tone === 'warn'
+      const ok = meta.tone === 'ok'
+      return h(
+        'span',
+        {
+          'data-binding-status': status || '',
+          title: title || meta.hint,
+          style: {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '3px 10px',
+            borderRadius: '999px',
+            fontSize: '12px',
+            fontWeight: 600,
+            border: `1px solid ${warn ? theme.warnBorder : ok ? (theme.isDark ? 'rgba(74,222,128,0.28)' : 'rgba(22,163,74,0.24)') : theme.border}`,
+            background: warn ? theme.warnBg : ok ? theme.pillOkBg : theme.pillBg,
+            color: warn ? theme.warnText : ok ? theme.pillOkText : theme.muted,
+            whiteSpace: 'nowrap',
+          },
+        },
+        h('span', {
+          style: {
+            width: '6px',
+            height: '6px',
+            borderRadius: '50%',
+            background: warn ? theme.warnText : ok ? theme.pillOkDot : theme.pillIdleDot,
+          },
+        }),
+        meta.label,
+      )
     }
 
     const TOKILIFE_PHOTO_MARKER = '\u2063\u2060\u2063'
@@ -122,17 +420,17 @@ window.__ModuleLoader__.load({
       {
         id: 'immersive',
         label: '沉浸模式',
-        hint: '隐藏思考过程、上下文注入、工具调用与预览占位提示，只保留角色正文与照片。',
+        hint: '只保留角色正文和照片，收起思考过程与工具细节。',
       },
       {
         id: 'inner_voice',
         label: '心声模式',
-        hint: '隐藏上下文注入、工具调用与预览占位提示，仅保留可展开的角色第一人称心声。',
+        hint: '只保留角色正文、照片和可展开的角色心声。',
       },
       {
         id: 'debug',
         label: '调试模式',
-        hint: '完整展示 DSH 原生思考过程、上下文注入与工具调用明细，便于排查。',
+        hint: '完整显示思考过程和工具细节，方便排查问题。',
       },
     ]
     const CHAT_HIDDEN_ATTR = 'data-tokilife-chat-hidden'
@@ -165,8 +463,14 @@ window.__ModuleLoader__.load({
       return false
     }
 
+    const previousDisplay = new WeakMap()
     function hideChatNode(el) {
       if (!el || el.nodeType !== 1 || el.getAttribute?.(CHAT_HIDDEN_ATTR) === '1') return
+      // Never hide another mounted session or a wrapper containing session panes.
+      const owner = el.closest?.('[data-session-id]')
+      if (owner && owner.getAttribute('data-session-id') !== currentSessionProvider()) return
+      if (el.querySelector?.('[data-session-id]')) return
+      previousDisplay.set(el, [el.style?.getPropertyValue?.('display'), el.style?.getPropertyPriority?.('display')])
       el.setAttribute(CHAT_HIDDEN_ATTR, '1')
       el.style?.setProperty?.('display', 'none', 'important')
     }
@@ -176,7 +480,10 @@ window.__ModuleLoader__.load({
       const hidden = root.querySelectorAll(`[${CHAT_HIDDEN_ATTR}="1"]`)
       for (const el of hidden) {
         el.removeAttribute(CHAT_HIDDEN_ATTR)
-        el.style?.removeProperty?.('display')
+        const [value, priority] = previousDisplay.get(el) || []
+        previousDisplay.delete(el)
+        if (value) el.style?.setProperty?.('display', value, priority)
+        else el.style?.removeProperty?.('display')
       }
     }
 
@@ -251,7 +558,8 @@ window.__ModuleLoader__.load({
     function applyChatDisplayMode(root, mode = readChatDisplayMode()) {
       if (!root?.querySelectorAll) return
       restoreChatNodes(root)
-      if (mode === 'debug') return
+      const sessionId = currentSessionProvider()
+      if (mode === 'debug' || !sessionId || !bindingMarkSnapshot.fullIds?.has(sessionId)) return
 
       // 1. Hide preview fallback captions ("图片无法预览 · ...") in both immersive & inner_voice modes,
       // regardless of whether DSH renders them inside <em>/<i> or plain <p>/<span>/<div>.
@@ -315,11 +623,11 @@ window.__ModuleLoader__.load({
     }
 
     let chatSyncRaf = null
-    function scheduleChatDisplaySync() {
+    function scheduleChatDisplaySync(syncMode) {
       if (chatSyncRaf !== null) return
       const run = () => {
         chatSyncRaf = null
-        if (document.body) applyChatDisplayMode(document.body)
+        if (document.body) syncMode()
       }
       if (typeof window.requestAnimationFrame === 'function') {
         chatSyncRaf = window.requestAnimationFrame(run)
@@ -459,6 +767,56 @@ window.__ModuleLoader__.load({
         modalBg: '#ffffff',
         modalShadow: '0 24px 60px rgba(15, 23, 42, 0.22)',
       }
+    }
+
+    function SettingsSectionIcon({ size = 16 }) {
+      const px = Math.max(14, Math.min(24, Number(size) || 16))
+      return h(
+        'svg',
+        {
+          'data-tokilife-settings-icon': '1',
+          viewBox: '0 0 128 128',
+          width: px,
+          height: px,
+          'aria-hidden': 'true',
+          focusable: 'false',
+          style: {
+            width: px + 'px',
+            height: px + 'px',
+            display: 'block',
+            borderRadius: Math.max(3, Math.round(px * 0.24)) + 'px',
+            flexShrink: 0,
+          },
+        },
+        h('rect', { key: 'bg', width: 128, height: 128, rx: 28, fill: '#181818', stroke: '#404040', strokeWidth: 4 }),
+        h(
+          'g',
+          { key: 'art', transform: 'translate(0, 6)' },
+          h(
+            'g',
+            {
+              key: 'lines',
+              fill: 'none',
+              stroke: '#f4f4f4',
+              strokeWidth: 5.2,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+            },
+            h('path', { key: 'ring', d: SESSION_MARK_ICON_PATHS.ring }),
+            h('path', { key: 'cat', d: SESSION_MARK_ICON_PATHS.cat }),
+            h('path', { key: 'face', d: SESSION_MARK_ICON_PATHS.face }),
+          ),
+          h('circle', { key: 'eye', cx: 71, cy: 53, r: 4.7, fill: '#d4d4d4' }),
+          h('path', {
+            key: 'spark',
+            d: SESSION_MARK_ICON_PATHS.spark,
+            fill: '#a3a3a3',
+            stroke: '#a3a3a3',
+            strokeLinejoin: 'round',
+            strokeWidth: 1.8,
+          }),
+        ),
+      )
     }
 
     function TokiLogo({ size = 40 }) {
@@ -643,123 +1001,37 @@ window.__ModuleLoader__.load({
       },
     }
 
-    function PluginCamera({ theme, cardStyle, ghostBtnStyle }) {
-      const [profiles, setProfiles] = React.useState(null)
-      const [message, setMessage] = React.useState('')
-      const [busy, setBusy] = React.useState(false)
-      const [photo, setPhoto] = React.useState('')
-      const check = async () => {
-        setBusy(true)
-        try {
-          const available = await imageGen.profiles()
-          setProfiles(available)
-          setMessage(available.length ? '' : '请先在插件中配置支持参考图的模型。')
-        } catch {
-          setProfiles([])
-          setMessage('未检测到可用的插件工作台，仍可使用内置服务。')
-        } finally { setBusy(false) }
-      }
-      React.useEffect(() => { check() }, [])
-      const save = async data => {
-        setBusy(true)
-        try {
-          const result = await requestJson('/gallery/plugin', 'POST', { data })
-          if (!result.ok) throw new Error('import_failed')
-          setPhoto('')
-          setMessage('已存入工坊默认画廊。打开或刷新工坊即可预览并加入相册。')
-        } catch {
-          setPhoto(data)
-          setMessage('已生成，导入失败。请检查本机工坊，重试导入不会重新生成。')
-        } finally { setBusy(false) }
-      }
-      const submit = async event => {
-        event.preventDefault()
-        if (busy || photo) return
-        const form = new FormData(event.currentTarget)
-        const profile = profiles[Number(form.get('service'))]
-        const files = [form.get('character'), form.get('scene')]
-        if (files.some(f => !f.size || f.size > 8 * 1024 * 1024 || !/^image\/(png|jpeg|webp)$/.test(f.type))) {
-          return setMessage('请选择两张不超过 8 MB 的 PNG、JPEG 或 WebP 图片。')
-        }
-        if (!window.confirm('将角色图、场景图和描述发送给 ' + profile.label + '（' +
-          (profile.editModel || profile.model) + '）生成一张照片。可能产生费用，不计入自动拍照预算。确认继续？')) return
-        setBusy(true)
-        setMessage('正在拍摄，请保持面板打开…')
-        try {
-          const data = await imageGen.shoot(profile, String(form.get('prompt')).trim(), files)
-          await save(data)
-        } catch {
-          setMessage('未能取得照片。请先检查插件图库与账单，系统未重试或切换服务。')
-          setBusy(false)
-        }
-      }
-      const field = { ...ghostBtnStyle, maxWidth: '100%', whiteSpace: 'normal', cursor: 'auto' }
-      return h('details', { style: cardStyle },
-        h('summary', { style: { cursor: 'pointer', fontWeight: 600 } },
-          '插件拍照 · 实验功能', h('small', { style: { marginLeft: 12, color: theme.muted } },
-            profiles === null ? '检测中…' : profiles.length ? 'dsh-image-gen 可用' : '暂无可用模型')),
-        h('p', { style: { color: theme.muted } }, '复用 dsh-image-gen 的配置，仅手动生成。自动拍照仍使用内置服务。'),
-        profiles?.length > 0 && h('form', { onSubmit: submit, style: { display: 'grid', gap: 10 } },
-          h('select', { name: 'service', style: field, 'aria-label': '插件生图服务' },
-            ...profiles.map((p, i) => h('option', { key: i, value: i }, p.label + ' · ' + (p.editModel || p.model)))),
-          ...['character', 'scene'].map((name, i) => h('label', { key: name }, i ? '场景图　' : '角色穿搭图　',
-            h('input', { type: 'file', required: true, name, accept: 'image/png,image/jpeg,image/webp' }))),
-          h('textarea', { required: true, name: 'prompt', style: field, 'aria-label': '照片描述',
-            defaultValue: '保留图一的角色和穿搭，在图二的场景中拍一张自然的日常照片。' }),
-          h('button', { style: ghostBtnStyle, type: 'submit', disabled: busy || !!photo }, '手动拍一张')),
-        h('p', { role: 'status' }, message),
-        photo ? h('button', { style: ghostBtnStyle, disabled: busy, onClick: () => save(photo) }, '重试导入')
-          : h('button', { style: ghostBtnStyle, disabled: busy, onClick: check }, '重新检测'))
-    }
-
-    function ShotHistory({ rep, theme, refresh }) {
-      const today = rep.today
-      if (!today) return h('p', { style: { color: theme.muted } }, '相册服务连接后可查看拍照记录')
-      const rows = [...(rep.recent_tasks || [])].reverse()
-      const origins = { automatic: '自动拍摄', album: '基础相册', studio: '工坊制作', 'dsh-image-gen': '插件制作' }
-      const scenes = { desk: '书桌旁', sofa: '沙发旁', balcony: '阳台', kitchen: '厨房', bed: '床边',
-        bedroom: '卧室', mirror: '镜前', gaming: '游戏', chores: '家务', outdoor: '户外', window: '窗边', dining: '餐桌旁', bathroom: '浴室' }
-      const reasons = { repeat_scene: '重复场景姐妹图', missing_scene: '缺图补拍', sister_refusal: '被你磨得没办法 · 偷偷现拍了一张' }
-      const charNameById = Object.fromEntries((rep.characters || []).map(c => [c.id, c.name]).filter(([id, name]) => id && name))
-      const formatReason = row => {
-        if (row.reason_kind === 'sister_refusal') {
-          const who = charNameById[row.character_id] || '她'
-          return `被你磨得没办法 · ${who}偷偷现拍了一张`
-        }
-        return row.reason_label || reasons[row.reason_kind] || (row.mode === 'try_on' ? '试穿补拍' : '缺图补拍')
-      }
-      const when = today.earliest_at * 1000
-      const time = value => new Date(value).toLocaleString('zh-CN', {
-        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-      })
-      const states = { queued: '等待拍摄', running: '拍摄中', passed: '已入相册', failed: '拍摄失败', rejected: '未通过筛选', cancelled: '已取消', unknown: '结果未确认，已暂停自动拍摄，请核对账单' }
-      const formatModel = row => {
-        if (row.model_label) return row.model_label
-        if (!row.model) return ''
-        if (/flash/i.test(row.model)) return '5.0 Flash'
-        return row.model.replace(/^doubao-seedream-(\d)-(\d)-.*/, 'Seedream $1.$2')
-      }
-      return h('details', { style: { marginTop: 10, fontSize: 12, color: theme.muted, lineHeight: 1.9 } },
-        h('summary', { style: { cursor: 'pointer' } },
-          `生图记录与消费明细 · 今日 ${today.count || 0} 张 · 预估 ¥${Number(today.spent_cny || 0).toFixed(2)} / ¥${rep.config.max_daily_cny}`),
-        h('button', { type: 'button', onClick: refresh, style: { background: 'none', padding: 0,
-          border: 0, color: theme.accent, cursor: 'pointer' } }, '刷新记录'),
-        when ? h('div', null, when > Date.now() ? '最早可再次申请 ' + time(when) : '已过拍照间隔，仍需满足单张预算') : null,
-        h('div', null, '申请时预留预算，包含失败及未入选的任务。实际费用以服务商账单为准。'),
-        rep.recent_shares?.length > 0 && h('strong', null, '最近分享'),
-        ...(rep.recent_shares || []).map((row, i) => h('div', { key: i },
-          [time(row.at), origins[row.origin] || '历史照片', scenes[row.scene]].filter(Boolean).join(' · '))),
-        h('strong', { style: { display: 'block', marginTop: 4 } }, '生图消费明细'),
-        !rows.length && '暂无自动生图消费记录',
-        ...rows.map(row => h('div', { key: row.task_id, style: { borderTop: '1px solid ' + theme.border, padding: '2px 0' } },
-          [
-            time(row.created_at),
-            formatReason(row),
-            scenes[row.scene_tag],
-            formatModel(row),
-            '¥' + Number(row.estimated_cny || 0).toFixed(2),
-            states[row.status] || '状态未知',
-          ].filter(Boolean).join(' · '))))
+    function StatusPill({ label, tone = 'idle', theme, testId }) {
+      const ok = tone === 'ok'
+      const warn = tone === 'warn'
+      return h(
+        'span',
+        {
+          'data-tokilife-badge': testId || '',
+          style: {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '4px 10px',
+            borderRadius: '999px',
+            fontSize: '12px',
+            fontWeight: 600,
+            border: `1px solid ${warn ? theme.warnBorder : ok ? (theme.isDark ? 'rgba(74,222,128,0.28)' : 'rgba(22,163,74,0.24)') : theme.border}`,
+            background: warn ? theme.warnBg : ok ? theme.pillOkBg : theme.pillBg,
+            color: warn ? theme.warnText : ok ? theme.pillOkText : theme.muted,
+            whiteSpace: 'nowrap',
+          },
+        },
+        h('span', {
+          style: {
+            width: '6px',
+            height: '6px',
+            borderRadius: '50%',
+            background: warn ? theme.warnText : ok ? theme.pillOkDot : theme.pillIdleDot,
+          },
+        }),
+        label,
+      )
     }
 
     function Panel() {
@@ -767,513 +1039,363 @@ window.__ModuleLoader__.load({
       const theme = React.useMemo(() => getTheme(isDark), [isDark])
 
       const [status, setStatus] = React.useState({
-        coreBaseUrl: 'http://127.0.0.1:7866',
-        studioUrl: '',
-        allowMedia: true,
         coreHealthy: null,
         coreAuth: null,
-        assetsReady: null,
-        version: '0.2.0-poc.1',
+        manageReady: null,
+        hasV2Credential: null,
+        boundSessionCount: 0,
+        expiredBindingCount: 0,
+        version: '',
       })
-      const [replenish, setReplenish] = React.useState({
-        loaded: false,
-        has_api_key: false,
-        api_key_masked: '',
-        config: {
-          enabled: false,
-          preset: 'conservative',
-          max_daily_count: 2,
-          min_interval_minutes: 120,
-          max_daily_cny: 1.0,
-          model: 'doubao-seedream-5-5-261028',
-        },
-        today: null,
-      })
-      const [showKeyForm, setShowKeyForm] = React.useState(false)
-      const [showEnableConfirm, setShowEnableConfirm] = React.useState(false)
-      const [apiKeyDraft, setApiKeyDraft] = React.useState('')
-      const [savingRep, setSavingRep] = React.useState(false)
-      const [launchingStudio, setLaunchingStudio] = React.useState(false)
-      const [startingCore, setStartingCore] = React.useState(false)
-      const [repMsg, setRepMsg] = React.useState('')
-      const [probing, setProbing] = React.useState(false)
-      const [msg, setMsg] = React.useState('')
-      const [chatDisplayMode, setChatDisplayMode] = React.useState(readChatDisplayMode)
+      const [statusLoaded, setStatusLoaded] = React.useState(false)
+      const [statusError, setStatusError] = React.useState('')
+      const [openingManage, setOpeningManage] = React.useState(false)
+      const [restartingService, setRestartingService] = React.useState(false)
+      const [manageError, setManageError] = React.useState('')
+      const [manageNotice, setManageNotice] = React.useState('')
+      const [chatMode, setChatMode] = React.useState(readChatDisplayMode)
+      const [sidebarMarkEnabled, setSidebarMarkEnabled] = React.useState(readSidebarMarkEnabled)
 
-      const onChangeChatDisplayMode = (nextMode) => {
-        const applied = writeChatDisplayMode(nextMode)
-        setChatDisplayMode(applied)
-      }
-
-      const PRESET_MAP = {
-        conservative: { label: '偶尔拍拍 · 2张/天', max_daily_count: 2, min_interval_minutes: 120, max_daily_cny: 1.0 },
-        standard: { label: '日常记录 · 5张/天', max_daily_count: 5, min_interval_minutes: 60, max_daily_cny: 2.0 },
-        frequent: { label: '爱分享 · 10张/天', max_daily_count: 10, min_interval_minutes: 30, max_daily_cny: 4.0 },
-        custom: { label: '自定义' },
-      }
+      const applyStatusPayload = React.useCallback((data) => {
+        setStatus({
+          coreHealthy: data.coreHealthy ?? null,
+          coreAuth: data.coreAuth ?? null,
+          manageReady: data.manageReady ?? null,
+          hasV2Credential: data.hasV2Credential ?? null,
+          boundSessionCount: Number.isFinite(Number(data.boundSessionCount)) ? Number(data.boundSessionCount) : 0,
+          expiredBindingCount: Number.isFinite(Number(data.expiredBindingCount)) ? Number(data.expiredBindingCount) : 0,
+          version: typeof data.version === 'string' ? data.version.trim() : '',
+        })
+      }, [])
 
       const loadStatus = React.useCallback(async () => {
+        setStatusError('')
         try {
-          const data = await requestJson('/probe', 'POST', {})
-          setStatus((prev) => ({ ...prev, ...data }))
-        } catch {
-          try {
-            const data = await requestJson('/status')
-            setStatus((prev) => ({ ...prev, ...data }))
-          } catch (err) {
-            setMsg('读取状态失败：' + (err?.message || err))
-          }
+          const data = await requestJson('/probe', 'POST')
+          applyStatusPayload(data)
+          setStatusLoaded(true)
+        } catch (err) {
+          setStatusError(err?.message || '读取状态失败，请稍后重试。')
+          setStatusLoaded(true)
         }
-        try {
-          const rep = await requestJson('/replenish')
-          setReplenish((prev) => ({
-            ...prev,
-            loaded: true,
-            has_api_key: Boolean(rep.has_api_key),
-            api_key_masked: rep.api_key_masked || '',
-            config: { ...prev.config, ...(rep.config || {}) },
-            today: rep.today,
-            recent_tasks: rep.recent_tasks || [],
-            recent_shares: rep.recent_shares || [],
-            active_character_id: rep.active_character_id || prev.active_character_id || '',
-            characters: Array.isArray(rep.characters) ? rep.characters : (prev.characters || []),
-          }))
-        } catch {
-          // Keep defaults if offline
-        }
-      }, [])
+      }, [applyStatusPayload])
 
       React.useEffect(() => {
         loadStatus()
       }, [loadStatus])
 
-      const saveReplenish = async (payload, successText) => {
-        setSavingRep(true)
-        setRepMsg('')
+      const handleRestartService = async () => {
+        if (restartingService) return
+        setRestartingService(true)
+        setStatusError('')
+        setManageError('')
+        setManageNotice('')
         try {
-          const data = await requestJson('/replenish/config', 'POST', payload)
-          if (!data.ok) {
-            setRepMsg(data.error || '保存失败')
-            return
-          }
-          setReplenish((prev) => ({
-            ...prev,
-            loaded: true,
-            has_api_key: Boolean(data.has_api_key),
-            api_key_masked: data.api_key_masked || '',
-            config: { ...prev.config, ...(data.config || {}) },
-            today: data.today,
-            recent_tasks: data.recent_tasks || [],
-            recent_shares: data.recent_shares || [],
-          }))
-          setRepMsg(successText || '已保存拍照设置')
+          const data = await requestJson('/service/restart', 'POST')
+          applyStatusPayload(data)
+          setStatusLoaded(true)
+          setManageNotice('本地相册服务已重启。')
         } catch (err) {
-          setRepMsg('保存失败：' + (err?.message || err))
+          setManageError(err?.message || '重启本地服务失败，请稍后重试。')
         } finally {
-          setSavingRep(false)
+          setRestartingService(false)
         }
       }
 
-      const commitReplenishToggle = async (next) => {
-        setShowEnableConfirm(false)
-        await saveReplenish(
-          {
-            enabled: next,
-            preset: replenish.config.preset,
-            max_daily_count: Number(replenish.config.max_daily_count) || 2,
-            min_interval_minutes: Number(replenish.config.min_interval_minutes) || 120,
-            max_daily_cny: Number(replenish.config.max_daily_cny) || 1.0,
-            acknowledged_billing: next,
-          },
-          next ? '已开启自动拍照' : '已关闭自动拍照',
-        )
-      }
-
-      const onToggleReplenish = async () => {
-        if (!replenish.has_api_key) {
-          setShowKeyForm(true)
-          setRepMsg('请先配置有效的火山方舟 API Key')
-          return
-        }
-        const next = !replenish.config.enabled
-        if (next) {
-          setShowEnableConfirm(true)
-          return
-        }
-        await commitReplenishToggle(false)
-      }
-
-      const onSaveApiKey = async (clear = false) => {
-        const keyVal = clear ? '' : apiKeyDraft.trim()
-        if (!clear && !keyVal) {
-          setRepMsg('请输入火山方舟 API Key，或点击「清空 Key」')
-          return
-        }
-        await saveReplenish(
-          { api_key: keyVal },
-          clear ? '已清空本地 API Key（自动拍照已暂停）' : 'API Key 已保存至本机私有配置',
-        )
-        setApiKeyDraft('')
-        if (!clear) setShowKeyForm(false)
-      }
-
-      const applyPreset = (presetKey) => {
-        const vals = PRESET_MAP[presetKey]
-        setReplenish((prev) => ({
-          ...prev,
-          config: {
-            ...prev.config,
-            preset: presetKey,
-            ...(vals && presetKey !== 'custom'
-              ? {
-                  max_daily_count: vals.max_daily_count,
-                  min_interval_minutes: vals.min_interval_minutes,
-                  max_daily_cny: vals.max_daily_cny,
-                }
-              : {}),
-          },
-        }))
-      }
-
-      const onOpenStudio = async () => {
-        const fallbackUrl = status.studioUrl || 'http://127.0.0.1:7865'
-        setLaunchingStudio(true)
-        setMsg('正在检查并静默启动 TokiLife Studio 工坊...')
+      const handleOpenManage = async () => {
+        if (openingManage) return
+        setOpeningManage(true)
+        setManageError('')
+        setManageNotice('')
         try {
-          const data = await requestJson('/studio/ensure', 'POST', {})
-          const targetUrl = data.url || fallbackUrl
-          if (data.ok) {
-            setMsg(data.started ? 'Studio 工坊已在后台静默启动' : 'Studio 工坊已就绪')
-            window.open(targetUrl, '_blank', 'noopener,noreferrer')
-          } else {
-            setMsg(data.error || '未能自动启动 Studio 工坊')
-          }
-        } catch (err) {
-          setMsg('自动启动失败（若刚更新插件请重启 DSH）：' + (err?.message || err))
-          window.open(fallbackUrl, '_blank', 'noopener,noreferrer')
-        } finally {
-          setLaunchingStudio(false)
-        }
-      }
-
-      const onToggle = async () => {
-        const next = !status.allowMedia
-        try {
-          const data = await requestJson('/toggle', 'POST', { allowMedia: next })
-          setStatus((prev) => ({ ...prev, allowMedia: Boolean(data.allowMedia) }))
-          setMsg(next ? '已开启分享日常照片' : '已暂停分享日常照片（不影响对话与记忆）')
-        } catch (err) {
-          setMsg('切换失败：' + (err?.message || err))
-        }
-      }
-
-      const onProbeOrStartAlbum = async () => {
-        if (probing || startingCore) return
-        if (status.coreHealthy === false) {
-          setStartingCore(true)
-          setMsg('正在后台静默启动相册服务...')
+          const data = await requestJson('/manage/entry', 'POST')
+          const url = typeof data?.url === 'string' ? data.url.trim() : ''
+          if (!url) throw new Error('相册中心没有返回有效地址，请稍后重试。')
+          let opened = null
           try {
-            const data = await requestJson('/core/ensure', 'POST', {})
-            setStatus((prev) => ({ ...prev, ...data }))
-            if (data.ok) {
-              setMsg(data.started ? '相册服务已在后台静默启动' : '相册服务已就绪')
-              loadStatus()
-            } else {
-              setMsg(data.error || '未能自动启动相册服务')
-            }
-          } catch (err) {
-            setMsg('启动相册服务失败（若刚更新插件请重启 DSH）：' + (err?.message || err))
-          } finally {
-            setStartingCore(false)
+            opened = window.open?.(url, '_blank', 'noopener,noreferrer')
+          } catch {
+            opened = null
           }
-          return
-        }
-        setProbing(true)
-        setMsg('')
-        try {
-          const data = await requestJson('/probe', 'POST', {})
-          setStatus((prev) => ({ ...prev, ...data }))
-          if (data.coreAuth === 'ok') {
-            setMsg('相册服务连通正常')
-          } else if (data.coreAuth === 'unauthorized') {
-            setMsg('相册服务在线，但缺少授权凭据：请检查凭据或插件配置')
-          } else if (data.coreHealthy) {
-            setMsg('相册服务有响应但状态异常（HTTP ' + (data.coreStatus ?? '?') + '）')
-          } else {
-            setMsg('相册服务尚未启动，再次点击状态胶囊可在后台静默拉起')
+          if (!opened) {
+            setManageNotice('已准备好相册中心入口，如果浏览器没有自动打开，请允许弹窗后再试一次。')
           }
         } catch (err) {
-          setMsg('检测失败：' + (err?.message || err))
+          setManageError(err?.message || '相册中心暂时打不开，请稍后重试。')
         } finally {
-          setProbing(false)
+          setOpeningManage(false)
         }
       }
 
-      const cardStyle = {
-        padding: '16px 18px',
-        borderRadius: '12px',
-        border: `1px solid ${theme.border}`,
-        background: theme.cardBg,
-        marginBottom: '12px',
-        transition: 'background 0.2s ease, border-color 0.2s ease',
+      const handleChatModeChange = (nextMode) => {
+        const saved = writeChatDisplayMode(nextMode)
+        setChatMode(saved)
       }
 
-      const ghostBtnStyle = {
-        padding: '5px 11px',
-        borderRadius: '8px',
-        fontSize: '12px',
-        border: `1px solid ${theme.borderStrong}`,
-        background: 'transparent',
-        color: theme.text,
-        cursor: 'pointer',
-        textDecoration: 'none',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '5px',
+      const handleSidebarMarkChange = (nextEnabled) => {
+        const saved = writeSidebarMarkEnabled(nextEnabled)
+        setSidebarMarkEnabled(saved)
       }
 
-      const metricBoxStyle = {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '4px',
-        padding: '8px 10px',
-        borderRadius: '9px',
-        border: `1px solid ${theme.border}`,
-        background: theme.subBg,
-        minWidth: '108px',
-        flex: '1 1 110px',
-      }
+      const coreBadgeTone = !statusLoaded
+        ? 'idle'
+        : status.coreHealthy === true
+          ? 'ok'
+          : status.coreHealthy === false
+            ? 'warn'
+            : 'idle'
+      const coreBadgeLabel = !statusLoaded
+        ? '相册服务检测中'
+        : status.coreHealthy === true
+          ? '相册服务在线'
+          : status.coreHealthy === false
+            ? '相册服务离线'
+            : '相册服务待探测'
 
-      const metricInputRowStyle = {
-        display: 'flex',
-        alignItems: 'center',
-        gap: '5px',
-      }
+      const manageBadgeTone = status.manageReady === true ? 'ok' : status.manageReady === false ? 'idle' : 'idle'
+      const manageBadgeLabel = status.manageReady === true ? '相册中心就绪' : '相册中心待启动'
 
-      const metricInputStyle = {
-        width: '100%',
-        minWidth: '42px',
-        padding: '3px 6px',
-        borderRadius: '6px',
-        border: `1px solid ${theme.border}`,
-        background: theme.inputBg,
-        color: theme.text,
-        fontSize: '13px',
-        fontWeight: 600,
-      }
-
-      const albumServiceLabel = startingCore
-        ? '相册服务启动中...'
-        : probing
-          ? '相册服务检测中...'
-          : status.coreHealthy === true
-            ? (status.coreAuth === 'unauthorized' ? '相册服务在线（待授权）' : '相册服务在线')
-            : status.coreHealthy === false
-              ? '相册服务未启动 · 点击启动'
-              : '相册服务检测中...'
-
-      const replenishOn = Boolean(replenish.has_api_key && replenish.config.enabled)
-
-      const onSwitchCharacter = async (nextCid) => {
-        if (!nextCid) return
-        try {
-          const data = await requestJson('/character/active', 'POST', { character_id: nextCid })
-          if (data.ok) {
-            setReplenish(prev => ({
-              ...prev,
-              active_character_id: data.active_character_id || nextCid,
-              characters: Array.isArray(data.characters) ? data.characters : prev.characters,
-            }))
-            setMsg('已切换当前生效角色：' + (data.active_character_id || nextCid))
-          } else {
-            setMsg(data.error || data.detail || '切换角色失败')
-          }
-        } catch (err) {
-          setMsg('切换角色失败：' + (err?.message || err))
-        }
-      }
-
-      const activeCharList = Array.isArray(replenish.characters) ? replenish.characters : []
-      const activeCharId = replenish.active_character_id || status.characterId || 'dafeyu'
-      const activeCharRow = activeCharList.find(c => c.id === activeCharId)
+      const boundLabel = status.expiredBindingCount > 0
+        ? `已接入会话 ${status.boundSessionCount}（${status.expiredBindingCount} 条失效）`
+        : `已接入会话 ${status.boundSessionCount}`
 
       return h(
         'div',
-        { style: { maxWidth: '720px', padding: '6px 4px 12px', lineHeight: 1.5, color: theme.text } },
-
-        // 1. 品牌 Hero 卡（时眠猫 Logo + Studio 主按钮 + 内联状态栏）
+        {
+          'data-tokilife-panel': '1',
+          style: {
+            maxWidth: '720px',
+            borderRadius: '16px',
+            border: `1px solid ${theme.border}`,
+            background: theme.cardBg,
+            color: theme.text,
+            padding: '20px 22px',
+            boxShadow: theme.isDark ? '0 10px 30px rgba(0,0,0,0.28)' : '0 8px 24px rgba(15,23,42,0.06)',
+          },
+        },
+        // 顶部：Logo + 标题 + 唯一主按钮「打开相册中心 ↗」
         h(
           'div',
-          { style: { ...cardStyle, background: theme.heroBg } },
+          {
+            style: {
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: '16px',
+              flexWrap: 'wrap',
+            },
+          },
           h(
             'div',
-            {
-              style: {
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '14px',
-                flexWrap: 'wrap',
-              },
-            },
+            { style: { display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 } },
+            h(TokiLogo, { size: 40 }),
             h(
               'div',
-              { style: { display: 'flex', alignItems: 'center', gap: '12px' } },
-              h(TokiLogo, { size: 44 }),
+              { style: { minWidth: 0 } },
               h(
                 'div',
-                null,
-                h(
-                  'div',
-                  { style: { display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } },
-                  h('span', { style: { fontSize: '17px', fontWeight: 700, letterSpacing: '-0.01em' } }, 'TokiLife'),
-                  h('span', { style: { fontSize: '13px', fontWeight: 600, color: theme.warm } }, '· 朝夕见'),
-                ),
-                h(
-                  'div',
-                  { style: { fontSize: '12.5px', color: theme.muted, marginTop: '2px' } },
-                  '让陪伴拥有自己的日常与相册',
-                ),
+                { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                h('span', { style: { fontSize: '16px', fontWeight: 700, letterSpacing: '0.01em' } }, 'TokiLife · 朝夕见'),
+                status.version
+                  ? h(
+                      'span',
+                      {
+                        'data-tokilife-version': status.version,
+                        style: {
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          border: `1px solid ${theme.border}`,
+                          background: theme.subBg,
+                          color: theme.muted,
+                        },
+                      },
+                      `v${status.version}`,
+                    )
+                  : null,
               ),
+              h('div', { style: { fontSize: '12.5px', color: theme.muted, marginTop: '2px' } }, '角色相册、聊天接入、生图工坊与设置统一在相册中心完成。'),
             ),
-            h(
-              'button',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              'data-action': 'open-manage-console',
+              disabled: openingManage,
+              onClick: handleOpenManage,
+              style: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 16px',
+                borderRadius: '10px',
+                border: 'none',
+                background: theme.accentGrad,
+                color: '#ffffff',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: openingManage ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+                boxShadow: theme.isDark ? '0 6px 16px rgba(59,130,246,0.32)' : '0 6px 14px rgba(37,99,235,0.22)',
+              },
+            },
+            openingManage ? '正在打开...' : '打开相册中心 ↗',
+          ),
+        ),
+
+        // 状态徽标行 + 轻量重启服务按钮
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px',
+              marginTop: '14px',
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' } },
+            h(StatusPill, { label: coreBadgeLabel, tone: coreBadgeTone, theme, testId: 'core' }),
+            h(StatusPill, { label: manageBadgeLabel, tone: manageBadgeTone, theme, testId: 'manage' }),
+            h(StatusPill, { label: boundLabel, tone: status.boundSessionCount > 0 ? 'ok' : 'idle', theme, testId: 'sessions' }),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              'data-action': 'restart-service',
+              disabled: restartingService,
+              onClick: handleRestartService,
+              style: {
+                padding: '4px 10px',
+                borderRadius: '8px',
+                border: `1px solid ${theme.border}`,
+                background: theme.subBg,
+                color: theme.muted,
+                fontSize: '12px',
+                fontWeight: 500,
+                cursor: restartingService ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+              },
+            },
+            restartingService ? '重启中...' : '重启服务',
+          ),
+        ),
+
+        // 三步上手小指引
+        h(
+          'div',
+          {
+            style: {
+              marginTop: '10px',
+              fontSize: '12px',
+              color: theme.muted,
+              lineHeight: 1.5,
+            },
+          },
+          '① 打开相册中心建角或导入照片 → ② 聊天接入开启权限并绑定会话 → ③ 在聊天里直接让 TA 发照片',
+        ),
+
+        statusError
+          ? h(
+              'div',
               {
-                type: 'button',
-                disabled: launchingStudio,
-                onClick: onOpenStudio,
+                role: 'alert',
                 style: {
-                  display: 'inline-flex',
+                  marginTop: '12px',
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  border: `1px solid ${theme.warnBorder}`,
+                  background: theme.warnBg,
+                  color: theme.warnText,
+                  fontSize: '12.5px',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '7px',
-                  padding: '8px 15px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  background: theme.accentGrad,
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '13px',
-                  cursor: launchingStudio ? 'wait' : 'pointer',
-                  whiteSpace: 'nowrap',
-                  boxShadow: theme.isDark ? '0 4px 14px rgba(59,130,246,0.32)' : '0 4px 12px rgba(37,99,235,0.22)',
+                  justifyContent: 'space-between',
+                  gap: '10px',
                 },
               },
-              h(SparkleIcon, { size: 13, color: '#ffffff' }),
-              launchingStudio ? '正在启动 Studio...' : '打开 Studio 工坊 ↗',
-            ),
-          ),
-          h(
-            'div',
-            {
-              style: {
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-                flexWrap: 'wrap',
-                marginTop: '14px',
-                paddingTop: '12px',
-                borderTop: `1px solid ${theme.divider}`,
-              },
-            },
-            h(
-              'div',
-              { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
-              h(StatusBadge, {
-                ok: status.coreHealthy === true && status.coreAuth === 'ok',
-                label: albumServiceLabel,
-                theme,
-                onClick: onProbeOrStartAlbum,
-                title: status.coreHealthy === false ? '点击在后台静默启动相册服务' : '点击重新检测相册服务状态',
-              }),
-              h(StatusBadge, {
-                ok: status.assetsReady === true,
-                label: status.assetsReady === true ? '基础图库就绪' : '图库待确认',
-                theme,
-              }),
-              activeCharList.length > 1
-                ? h(
-                    'select',
-                    {
-                      value: activeCharId,
-                      onChange: e => onSwitchCharacter(e.target.value),
-                      'aria-label': '切换当前生效角色',
-                      style: {
-                        fontSize: '12px',
-                        padding: '4px 10px',
-                        borderRadius: '999px',
-                        border: '1px solid ' + theme.border,
-                        background: theme.pillBg,
-                        color: theme.text,
-                        cursor: 'pointer',
-                      },
-                    },
-                    ...activeCharList.map(c =>
-                      h('option', { key: c.id, value: c.id }, `${c.name || c.id}（${c.total_assets ?? 0}张）`),
-                    ),
-                  )
-                : h(StatusBadge, {
-                    ok: activeCharRow ? activeCharRow.ready !== false : true,
-                    label: `当前角色：${activeCharRow?.name || activeCharId}`,
-                    theme,
-                    title: activeCharRow?.readiness_hint || '',
-                  }),
-            ),
-            h('span', { style: { fontSize: '11.5px', color: theme.quiet } }, 'v' + (status.version || '0.2.0-poc.1')),
-          ),
-          msg
-            ? h('div', { style: { fontSize: '12px', marginTop: '8px', color: theme.muted } }, msg)
-            : null,
-        ),
-
-        h(PluginCamera, { theme, cardStyle, ghostBtnStyle }),
-
-        // 2. 分享日常照片总开关
-        h(
-          'div',
-          { style: cardStyle },
-          h(
-            'div',
-            {
-              style: {
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '14px',
-              },
-            },
-            h(
-              'div',
-              null,
-              h('div', { style: { fontWeight: 600, fontSize: '14px' } }, '分享日常照片'),
+              h('span', null, statusError),
               h(
-                'div',
-                { style: { fontSize: '12px', color: theme.muted, marginTop: '2px' } },
-                '聊天时根据时间、穿搭和场景分享照片。关闭后仍可正常聊天，记忆不受影响。',
+                'button',
+                {
+                  type: 'button',
+                  onClick: loadStatus,
+                  style: {
+                    padding: '4px 10px',
+                    borderRadius: '7px',
+                    border: `1px solid ${theme.warnBorder}`,
+                    background: 'transparent',
+                    color: theme.warnText,
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                  },
+                },
+                '重试',
               ),
-            ),
-            h(SwitchToggle, {
-              checked: status.allowMedia,
-              onClick: onToggle,
-              title: status.allowMedia ? '点击暂停分享日常照片' : '点击开启分享日常照片',
-              theme,
-              onLabel: '已开启',
-              offLabel: '已暂停',
-            }),
-          ),
-        ),
+            )
+          : null,
 
-        // 2.5 聊天显示模式（沉浸 / 心声 / 调试）
+        manageError
+          ? h(
+              'div',
+              {
+                role: 'alert',
+                style: {
+                  marginTop: '12px',
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  border: `1px solid ${theme.warnBorder}`,
+                  background: theme.warnBg,
+                  color: theme.warnText,
+                  fontSize: '12.5px',
+                },
+              },
+              manageError,
+            )
+          : null,
+
+        manageNotice
+          ? h(
+              'div',
+              {
+                style: {
+                  marginTop: '12px',
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  border: `1px solid ${theme.accentBorder}`,
+                  background: theme.accentBg,
+                  color: theme.text,
+                  fontSize: '12.5px',
+                },
+              },
+              manageNotice,
+            )
+          : null,
+
+        // 底部分隔线 + 聊天显示模式快捷设置（immersive / inner_voice / debug）
         h(
           'div',
-          { style: cardStyle },
+          {
+            style: {
+              marginTop: '16px',
+              paddingTop: '14px',
+              borderTop: `1px solid ${theme.divider}`,
+            },
+          },
           h(
             'div',
             {
               style: {
                 display: 'flex',
-                justifyContent: 'space-between',
                 alignItems: 'center',
+                justifyContent: 'space-between',
                 gap: '12px',
                 flexWrap: 'wrap',
               },
@@ -1281,11 +1403,11 @@ window.__ModuleLoader__.load({
             h(
               'div',
               null,
-              h('div', { style: { fontWeight: 600, fontSize: '14px' } }, '聊天显示模式'),
+              h('div', { style: { fontSize: '13.5px', fontWeight: 600 } }, '聊天显示模式'),
               h(
                 'div',
                 { style: { fontSize: '12px', color: theme.muted, marginTop: '2px' } },
-                (CHAT_DISPLAY_MODES.find(m => m.id === chatDisplayMode) || CHAT_DISPLAY_MODES[0]).hint,
+                CHAT_DISPLAY_MODES.find(m => m.id === chatMode)?.hint || '',
               ),
             ),
             h(
@@ -1296,552 +1418,213 @@ window.__ModuleLoader__.load({
                 style: {
                   display: 'inline-flex',
                   padding: '3px',
-                  borderRadius: '9px',
-                  border: `1px solid ${theme.border}`,
+                  borderRadius: '10px',
                   background: theme.subBg,
-                  gap: '3px',
+                  border: `1px solid ${theme.border}`,
+                  gap: '2px',
                 },
               },
-              ...CHAT_DISPLAY_MODES.map((m) => {
-                const active = chatDisplayMode === m.id
+              ...CHAT_DISPLAY_MODES.map((item) => {
+                const active = chatMode === item.id
                 return h(
                   'button',
                   {
-                    key: m.id,
+                    key: item.id,
                     type: 'button',
                     role: 'radio',
                     'aria-checked': active,
-                    onClick: () => onChangeChatDisplayMode(m.id),
+                    'data-chat-display-mode': item.id,
+                    onClick: () => handleChatModeChange(item.id),
                     style: {
                       padding: '5px 11px',
                       borderRadius: '7px',
                       border: 'none',
+                      background: active ? theme.accentGrad : 'transparent',
+                      color: active ? '#ffffff' : theme.muted,
                       fontSize: '12px',
                       fontWeight: active ? 600 : 500,
                       cursor: 'pointer',
                       whiteSpace: 'nowrap',
-                      background: active ? theme.accentGrad : 'transparent',
-                      color: active ? '#ffffff' : theme.muted,
-                      transition: 'all 0.15s ease',
                     },
                   },
-                  m.label,
+                  item.label,
+                )
+              }),
+            ),
+          ),
+
+          // 侧边栏绑定图标显示开关
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+                marginTop: '14px',
+                paddingTop: '12px',
+                borderTop: `1px solid ${theme.divider}`,
+              },
+            },
+            h(
+              'div',
+              null,
+              h('div', { style: { fontSize: '13.5px', fontWeight: 600 } }, '侧边栏绑定图标'),
+              h(
+                'div',
+                { style: { fontSize: '12px', color: theme.muted, marginTop: '2px' } },
+                sidebarMarkEnabled ? '在左侧会话列表显示已接入相册的小图标。' : '已隐藏左侧会话列表中的相册小图标，不影响聊天发图。',
+              ),
+            ),
+            h(
+              'div',
+              {
+                role: 'radiogroup',
+                'aria-label': '侧边栏绑定图标',
+                style: {
+                  display: 'inline-flex',
+                  padding: '3px',
+                  borderRadius: '10px',
+                  background: theme.subBg,
+                  border: `1px solid ${theme.border}`,
+                  gap: '2px',
+                },
+              },
+              ...[
+                { id: 'show', label: '显示', value: true },
+                { id: 'hide', label: '隐藏', value: false },
+              ].map((opt) => {
+                const active = sidebarMarkEnabled === opt.value
+                return h(
+                  'button',
+                  {
+                    key: opt.id,
+                    type: 'button',
+                    role: 'radio',
+                    'aria-checked': active,
+                    'data-sidebar-mark': opt.id,
+                    onClick: () => handleSidebarMarkChange(opt.value),
+                    style: {
+                      padding: '5px 11px',
+                      borderRadius: '7px',
+                      border: 'none',
+                      background: active ? theme.accentGrad : 'transparent',
+                      color: active ? '#ffffff' : theme.muted,
+                      fontSize: '12px',
+                      fontWeight: active ? 600 : 500,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    },
+                  },
+                  opt.label,
                 )
               }),
             ),
           ),
         ),
 
-        // 3. 自动记录新日常
-        h(
-          'div',
-          { style: cardStyle },
-          h(
-            'div',
-            {
-              style: {
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '14px',
-              },
-            },
-            h(
-              'div',
-              null,
-              h(
-                'div',
-                { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: '14px' } },
-                h(SparkleIcon, { size: 14, color: theme.accent }),
-                '自动记录新日常',
-              ),
-              h(
-                'div',
-                { style: { fontSize: '12px', color: theme.muted, marginTop: '2px' } },
-                '相册缺少合适的照片时，TA 会在后台拍摄，留到下次聊天时分享。',
-              ),
-            ),
-            h(SwitchToggle, {
-              checked: replenishOn,
-              disabled: savingRep,
-              onClick: onToggleReplenish,
-              title: replenish.has_api_key
-                ? (replenishOn ? '点击关闭自动拍照' : '点击开启自动拍照')
-                : '请先配置内置生图服务',
-              theme,
-              onLabel: '已开启',
-              offLabel: '已关闭',
-            }),
-          ),
-
-          // 内嵌 API Key 状态条
-          h(
-            'div',
-            {
-              style: {
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '8px',
-                flexWrap: 'wrap',
-                marginTop: '12px',
-                padding: '9px 11px',
-                borderRadius: '9px',
-                border: `1px solid ${theme.border}`,
-                background: theme.subBg,
-              },
-            },
-            h(
-              'div',
-              { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
-              h(StatusBadge, {
-                ok: replenish.has_api_key,
-                label: replenish.has_api_key
-                  ? `火山方舟 · 已配置 (${replenish.api_key_masked || '****'})`
-                  : '火山方舟 · 未配置',
-                theme,
-              }),
-              h(
-                'span',
-                { style: { fontSize: '12px', color: theme.muted } },
-                replenish.today ? `今日已申请 ${replenish.today.count} / ${replenish.config.max_daily_count} 张` : "记录暂不可用",
-              ),
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                onClick: () => setShowKeyForm((v) => !v),
-                style: ghostBtnStyle,
-              },
-              showKeyForm ? '收起' : (replenish.has_api_key ? '更换 / 清空 Key' : '配置 API Key'),
-            ),
-          ),
-
-          h(ShotHistory, { rep: replenish, theme, refresh: async () => {
-            try {
-              const latest = await requestJson('/replenish')
-              setReplenish(prev => ({ ...prev, today: latest.today, recent_shares: latest.recent_shares,
-                recent_tasks: latest.recent_tasks }))
-            } catch { setRepMsg('暂时无法更新拍照记录') }
-          } }),
-          showKeyForm
-            ? h(
-                'div',
-                {
-                  style: {
-                    display: 'flex',
-                    gap: '8px',
-                    flexWrap: 'wrap',
-                    marginTop: '8px',
-                    padding: '10px',
-                    borderRadius: '9px',
-                    background: theme.subBg,
-                    border: `1px solid ${theme.border}`,
-                  },
-                },
-                h('input', {
-                  type: 'password',
-                  value: apiKeyDraft,
-                  onChange: (e) => setApiKeyDraft(e.target.value),
-                  placeholder: '粘贴火山方舟 ARK API Key（仅保存在本机私有配置）',
-                  style: {
-                    flex: '1 1 220px',
-                    padding: '6px 10px',
-                    borderRadius: '7px',
-                    border: `1px solid ${theme.borderStrong}`,
-                    background: theme.inputBg,
-                    color: theme.text,
-                    fontSize: '12px',
-                  },
-                }),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    disabled: savingRep,
-                    onClick: () => onSaveApiKey(false),
-                    style: {
-                      padding: '6px 13px',
-                      borderRadius: '7px',
-                      border: 'none',
-                      background: theme.accentGrad,
-                      color: '#ffffff',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    },
-                  },
-                  '保存 Key',
-                ),
-                replenish.has_api_key
-                  ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        disabled: savingRep,
-                        onClick: () => onSaveApiKey(true),
-                        style: ghostBtnStyle,
-                      },
-                      '清空 Key',
-                    )
-                  : null,
-              )
-            : null,
-
-          // 红字费用提醒
-          h(
-            'div',
-            {
-              style: {
-                marginTop: '11px',
-                padding: '8px 11px',
-                borderRadius: '8px',
-                background: theme.warnBg,
-                border: `1px solid ${theme.warnBorder}`,
-                fontSize: '12px',
-                color: theme.warnText,
-                lineHeight: 1.5,
-              },
-            },
-            `自动拍照使用火山方舟，可能产生费用。每 30 分钟最多申请 2 张，达到频率或预估预算上限后仅使用已有照片。保存密钥不会开启自动拍照。`,
-          ),
-
-          // 频率档位胶囊
-          h(
-            'div',
-            { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginTop: '12px' } },
-            h('span', { style: { fontSize: '12px', color: theme.muted, marginRight: '2px' } }, '拍照节奏'),
-            ...Object.entries(PRESET_MAP).map(([key, item]) => {
-              const active = replenish.config.preset === key
-              return h(
-                'button',
-                {
-                  key,
-                  type: 'button',
-                  onClick: () => applyPreset(key),
-                  style: {
-                    padding: '4px 11px',
-                    borderRadius: '999px',
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                    border: `1px solid ${active ? theme.accentBorder : theme.border}`,
-                    background: active ? theme.accentBg : 'transparent',
-                    color: active ? theme.accent : theme.muted,
-                    fontWeight: active ? 600 : 400,
-                    transition: 'all 0.15s ease',
-                  },
-                },
-                item.label,
-              )
-            }),
-          ),
-
-          // 三格整齐数字仪表 + 保存按钮
-          h(
-            'div',
-            { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'stretch', marginTop: '10px' } },
-            h(
-              'div',
-              { style: metricBoxStyle },
-              h('span', { style: { fontSize: '11px', color: theme.quiet } }, '每天最多拍'),
-              h(
-                'div',
-                { style: metricInputRowStyle },
-                h('input', {
-                  type: 'number',
-                  min: 1,
-                  max: 50,
-                  value: replenish.config.max_daily_count,
-                  onChange: (e) =>
-                    setReplenish((prev) => ({
-                      ...prev,
-                      config: { ...prev.config, preset: 'custom', max_daily_count: Number(e.target.value) || 1 },
-                    })),
-                  style: metricInputStyle,
-                }),
-                h('span', { style: { fontSize: '12px', color: theme.muted, whiteSpace: 'nowrap' } }, '张'),
-              ),
-            ),
-            h(
-              'div',
-              { style: metricBoxStyle },
-              h('span', { style: { fontSize: '11px', color: theme.quiet } }, '至少间隔'),
-              h(
-                'div',
-                { style: metricInputRowStyle },
-                h('input', {
-                  type: 'number',
-                  min: 5,
-                  max: 1440,
-                  value: replenish.config.min_interval_minutes,
-                  onChange: (e) =>
-                    setReplenish((prev) => ({
-                      ...prev,
-                      config: { ...prev.config, preset: 'custom', min_interval_minutes: Number(e.target.value) || 5 },
-                    })),
-                  style: metricInputStyle,
-                }),
-                h('span', { style: { fontSize: '12px', color: theme.muted, whiteSpace: 'nowrap' } }, '分钟'),
-              ),
-            ),
-            h(
-              'div',
-              { style: metricBoxStyle },
-              h('span', { style: { fontSize: '11px', color: theme.quiet } }, '每天预算上限'),
-              h(
-                'div',
-                { style: metricInputRowStyle },
-                h('span', { style: { fontSize: '12px', color: theme.muted } }, '¥'),
-                h('input', {
-                  type: 'number',
-                  min: 0.1,
-                  max: 100,
-                  step: 0.1,
-                  value: replenish.config.max_daily_cny,
-                  onChange: (e) =>
-                    setReplenish((prev) => ({
-                      ...prev,
-                      config: { ...prev.config, preset: 'custom', max_daily_cny: Number(e.target.value) || 0.1 },
-                    })),
-                  style: metricInputStyle,
-                }),
-              ),
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                disabled: savingRep,
-                onClick: () =>
-                  saveReplenish(
-                    {
-                      preset: replenish.config.preset,
-                      max_daily_count: Number(replenish.config.max_daily_count) || 2,
-                      min_interval_minutes: Number(replenish.config.min_interval_minutes) || 120,
-                      max_daily_cny: Number(replenish.config.max_daily_cny) || 1.0,
-                    },
-                    '已保存拍照频率设置',
-                  ),
-                style: {
-                  padding: '8px 14px',
-                  borderRadius: '9px',
-                  border: `1px solid ${theme.borderStrong}`,
-                  background: theme.pillBg,
-                  color: theme.text,
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  cursor: savingRep ? 'wait' : 'pointer',
-                  whiteSpace: 'nowrap',
-                },
-              },
-              savingRep ? '保存中...' : '保存拍照频率',
-            ),
-          ),
-
-          repMsg
-            ? h('div', { style: { fontSize: '12px', marginTop: '9px', color: theme.muted } }, repMsg)
-            : null,
-        ),
-
-        // 4. 清爽去边框页脚
+        // 底部：关于与开源信息
         h(
           'div',
           {
+            'data-tokilife-about': '1',
             style: {
-              padding: '6px 4px 0',
-              fontSize: '12px',
-              color: theme.quiet,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
+              marginTop: '16px',
+              paddingTop: '14px',
+              borderTop: `1px solid ${theme.divider}`,
             },
           },
-          h('div', null, '默认大肥鱼形象为社区共创免费演示素材（CC BY-NC-SA），支持在 Studio 工坊一键替换。'),
+          h('div', { style: { fontSize: '13px', fontWeight: 600 } }, '关于与开源'),
           h(
             'div',
-            { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-            h('a', { href: 'https://github.com/frameless-lab/tokilife', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '项目仓库 ↗'),
-            h('a', { href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '素材版权声明 ↗'),
-            h('a', { href: 'https://github.com/frameless-lab', target: '_blank', rel: 'noopener noreferrer', style: ghostBtnStyle }, '作者主页 ↗'),
+            {
+              style: {
+                fontSize: '12px',
+                color: theme.muted,
+                marginTop: '4px',
+                lineHeight: 1.6,
+              },
+            },
+            'TokiLife（朝夕见）是一款本地优先的 AI 角色视觉相册插件，照片与数据均保存在本机；人格、记忆与生活状态由宿主或上游插件管理。基于 MIT 协议开源。',
+          ),
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '8px',
+                marginTop: '10px',
+              },
+            },
+            ...PROJECT_LINKS.map((link) =>
+              h(
+                'a',
+                {
+                  key: link.id,
+                  href: link.href,
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  'data-tokilife-link': link.id,
+                  style: {
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '5px 11px',
+                    borderRadius: '8px',
+                    border: `1px solid ${theme.border}`,
+                    background: theme.subBg,
+                    color: theme.text,
+                    fontSize: '12px',
+                    fontWeight: 500,
+                    textDecoration: 'none',
+                    whiteSpace: 'nowrap',
+                  },
+                },
+                link.label,
+              ),
+            ),
           ),
         ),
-
-        // 5. 融入时眠猫 Logo 与星芒元素的双主题确认弹窗
-        showEnableConfirm
-          ? h(
-              'div',
-              {
-                role: 'dialog',
-                'aria-modal': 'true',
-                onClick: (e) => {
-                  if (e.target === e.currentTarget) setShowEnableConfirm(false)
-                },
-                style: {
-                  position: 'fixed',
-                  inset: 0,
-                  zIndex: 9999,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '16px',
-                  background: theme.modalVeil,
-                  backdropFilter: 'blur(5px)',
-                },
-              },
-              h(
-                'div',
-                {
-                  style: {
-                    width: '100%',
-                    maxWidth: '430px',
-                    padding: '20px',
-                    borderRadius: '14px',
-                    background: theme.modalBg,
-                    border: `1px solid ${theme.borderStrong}`,
-                    boxShadow: theme.modalShadow,
-                    color: theme.text,
-                  },
-                },
-                // 弹窗顶部：时眠猫 Logo + 标题 + 副标 + 关闭
-                h(
-                  'div',
-                  { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' } },
-                  h(
-                    'div',
-                    { style: { display: 'flex', alignItems: 'center', gap: '11px' } },
-                    h(TokiLogo, { size: 34 }),
-                    h(
-                      'div',
-                      null,
-                      h('div', { style: { fontSize: '15px', fontWeight: 700, lineHeight: 1.3 } }, '要开启后台自动拍日常照吗？'),
-                      h('div', { style: { fontSize: '11.5px', color: theme.muted, marginTop: '2px' } }, 'TokiLife · 朝夕见 进阶体验'),
-                    ),
-                  ),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      onClick: () => setShowEnableConfirm(false),
-                      'aria-label': '关闭',
-                      style: {
-                        background: 'transparent',
-                        border: 'none',
-                        color: theme.quiet,
-                        fontSize: '19px',
-                        cursor: 'pointer',
-                        lineHeight: 1,
-                        padding: '2px 4px',
-                      },
-                    },
-                    '×',
-                  ),
-                ),
-
-                // 费用红字提示盒
-                h(
-                  'div',
-                  {
-                    style: {
-                      padding: '10px 12px',
-                      borderRadius: '9px',
-                      background: theme.warnBg,
-                      border: `1px solid ${theme.warnBorder}`,
-                      color: theme.warnText,
-                      fontSize: '12.5px',
-                      lineHeight: 1.55,
-                      marginBottom: '12px',
-                    },
-                  },
-                  '开启后，当某个场景的照片都看过或还没有库存时，后台会自动使用你的火山方舟额度生成新照片，这会消耗你的 API 额度并产生费用。',
-                ),
-
-                // 三枚安全上限胶囊
-                h(
-                  'div',
-                  { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' } },
-                  ...[
-                    `最多 ${replenish.config.max_daily_count} 张/天`,
-                    `间隔 ≥ ${replenish.config.min_interval_minutes} 分钟`,
-                    `每日预估预算 ¥${replenish.config.max_daily_cny}`,
-                  ].map((label) =>
-                    h(
-                      'span',
-                      {
-                        key: label,
-                        style: {
-                          padding: '3px 9px',
-                          borderRadius: '999px',
-                          fontSize: '11.5px',
-                          fontWeight: 600,
-                          background: theme.pillBg,
-                          border: `1px solid ${theme.border}`,
-                          color: theme.text,
-                        },
-                      },
-                      label,
-                    ),
-                  ),
-                ),
-
-                h(
-                  'div',
-                  { style: { fontSize: '12px', color: theme.muted, lineHeight: 1.6, marginBottom: '18px' } },
-                  '拍照在后台悄悄进行，不会让你等回复；拍得好才会收进相册，也不会上传你们的聊天记录。',
-                ),
-
-                // 弹窗底部操作按钮（带星芒元素）
-                h(
-                  'div',
-                  { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      onClick: () => setShowEnableConfirm(false),
-                      style: { ...ghostBtnStyle, padding: '7px 14px', fontSize: '12.5px' },
-                    },
-                    '再想想',
-                  ),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      disabled: savingRep,
-                      onClick: () => commitReplenishToggle(true),
-                      style: {
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '7px 15px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: theme.accentGrad,
-                        color: '#ffffff',
-                        fontSize: '12.5px',
-                        fontWeight: 600,
-                        cursor: savingRep ? 'wait' : 'pointer',
-                        boxShadow: theme.isDark ? '0 4px 14px rgba(59,130,246,0.32)' : '0 4px 12px rgba(37,99,235,0.22)',
-                      },
-                    },
-                    h(SparkleIcon, { size: 12, color: '#ffffff' }),
-                    savingRep ? '开启中...' : '好的，开启',
-                  ),
-                ),
-              ),
-            )
-          : null,
       )
     }
+
 
     return {
       inject: ['slots'],
       apply(ctx) {
+        currentSessionProvider = () => {
+          try {
+            const uiWorkspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null
+            const selected = uiWorkspace?.selection?.getSnapshot?.()
+            if (!uiWorkspace?.selection?.getSnapshot) return uiWorkspace?.mainReference?.sessionId || ''
+            if (selected && typeof selected.sessionId === 'string' && selected.sessionId && selected.subagentAddress === undefined) {
+              return selected.sessionId
+            }
+          } catch {}
+          return ''
+        }
         ctx.effect?.(() => {
           document.addEventListener('load', onPhotoLoad, true)
           document.addEventListener('error', onPhotoError, true)
           guardDomImages(document.body)
-          applyChatDisplayMode(document.body)
+          let unsubscribeMarks = null
+          const syncMode = () => {
+            if (currentSessionProvider()) {
+              if (!unsubscribeMarks) unsubscribeMarks = subscribeBindingMarks(syncMode)
+            } else if (unsubscribeMarks) {
+              unsubscribeMarks()
+              unsubscribeMarks = null
+            }
+            applyChatDisplayMode(document.body)
+          }
+          let unsubscribeSelection
+          try {
+            unsubscribeSelection = ctx.get?.('uiWorkspace')?.selection?.subscribe?.(syncMode)
+          } catch {}
+          syncMode()
           let observer = null
           if (typeof MutationObserver === 'function' && document.body) {
             observer = new MutationObserver((mutations) => {
@@ -1854,13 +1637,15 @@ window.__ModuleLoader__.load({
                   }
                 }
               }
-              if (hasElementMutation) scheduleChatDisplaySync()
+              if (hasElementMutation || mutations.some(m => m.removedNodes?.length)) scheduleChatDisplaySync(syncMode)
             })
             observer.observe(document.body, { childList: true, subtree: true })
           }
           return () => {
             document.removeEventListener('load', onPhotoLoad, true)
             document.removeEventListener('error', onPhotoError, true)
+            unsubscribeMarks?.()
+            if (typeof unsubscribeSelection === "function") unsubscribeSelection()
             observer?.disconnect()
             if (chatSyncRaf !== null) {
               if (typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(chatSyncRaf)
@@ -1876,6 +1661,20 @@ window.__ModuleLoader__.load({
           slots.register(
             { name: 'settings.section', id: 'tokilife-virtual-life', order: 29, label: 'TokiLife' },
             () => h(Panel),
+          ),
+        )
+        try {
+          slots.inject('settings.section.icon', () =>
+            slots.register(
+              { name: 'settings.section.icon', id: 'tokilife-virtual-life' },
+              (owner = {}) => h(SettingsSectionIcon, { size: owner?.size ?? 16 }),
+            ),
+          )
+        } catch {}
+        slots.inject('sidebar.session.row.trailing', () =>
+          slots.register(
+            { name: 'sidebar.session.row.trailing', id: 'tokilife.session-mark', order: 51 },
+            SessionMark,
           ),
         )
       },

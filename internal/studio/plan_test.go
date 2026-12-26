@@ -87,7 +87,7 @@ func TestStudioConfirmedPlan(t *testing.T) {
 	q := map[string]any{"mode": "single", "model": modelFlagship, "size": "1280x1920", "transparent": true, "preset_id": "fullbody_transparent", "prompt": "完整立绘", "ref_images": []string{char, outfit}, "shot_id": "dress-shot", "use_builtin_style_anchor": true}
 	est := estimate(q)
 	row := est["breakdown"].([]any)[0].(map[string]any)
-	if row["ref_count"] != float64(3) || row["output_rel_path"] != "dress-shot.png" || est["total_cny"] != 0.30 {
+	if row["ref_count"] != float64(3) || row["output_rel_path"] != "dress-shot.png" || est["total_cny"] != 0.28 {
 		t.Fatal(est)
 	}
 	q["prompt"] = "不同的提示词"
@@ -120,22 +120,23 @@ func TestStudioConfirmedPlan(t *testing.T) {
 		t.Fatal("original replaced or failed generation retried")
 	}
 	b := map[string]any{"mode": "batch", "batch_shots": []map[string]any{
-		{"shot_id": "day", "model": modelFlash, "prompt": "day", "refs": []string{"builtin_scene:study_desk_day"}},
+		{"shot_id": "day", "model": legacyModelFlash, "prompt": "day", "refs": []string{"builtin_scene:study_desk_day"}},
 		{"shot_id": "night", "model": modelFlagship, "transparent": true, "prompt": "night"},
 	}}
 	est = estimate(b)
-	if est["count"] != float64(2) || est["total_cny"] != 0.42 || len(est["breakdown"].([]any)) != 2 {
+	// Legacy Flash falls back to 5.5: day (1 ref, 1920x1080) = 0.18, night (0 ref, 1920x1080) = 0.13 => 0.31
+	if est["count"] != float64(2) || est["total_cny"] != 0.31 || len(est["breakdown"].([]any)) != 2 {
 		t.Fatal(est)
 	}
 	run(b, est, "pair", "done")
-	if len(calls) != 2 || (<-calls)["model"] != modelFlash || (<-calls)["model"] != modelFlagship {
+	if len(calls) != 2 || (<-calls)["model"] != modelFlagship || (<-calls)["model"] != modelFlagship {
 		t.Fatal("wrong batch requests")
 	}
 	if e := estimate(b); e["skipped"] != float64(2) || e["total_cny"] != float64(0) {
 		t.Fatal(e)
 	}
 	b["batch_shots"].([]map[string]any)[1]["prompt"] = "changed"
-	if e := estimate(b); e["count"] != float64(1) || e["total_cny"] != 0.30 {
+	if e := estimate(b); e["count"] != float64(1) || e["total_cny"] != 0.13 {
 		t.Fatal(e)
 	}
 	q["shot_id"] = "builtin-outfit-shot"

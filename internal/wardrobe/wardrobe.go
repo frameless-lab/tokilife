@@ -1,8 +1,8 @@
-// Package wardrobe implements try-on intent detection, occasion filtering, unknown garment blocking, and fitting fatigue rules.
+// Package wardrobe implements pure visual wardrobe lookup and temporary try-on preview selection.
+// It no longer owns life-state fields, formal outfit changes, schedules, or persona prompts.
 package wardrobe
 
 import (
-	"fmt"
 	"math"
 	"math/rand"
 	"regexp"
@@ -133,8 +133,11 @@ func ClassifyOutfit(item assets.Asset) string {
 	return "outing"
 }
 
-// ResolveOccasionPreferences splits occasion intent into (include, exclude) sets.
+// ResolveOccasionPreferences splits occasional intent into (include, exclude) sets.
+// The slot argument is retained for API compatibility but is intentionally ignored:
+// wall-clock time must not infer user/character preferences or schedules.
 func ResolveOccasionPreferences(occasion, text, sceneHint, slot string) (map[string]bool, map[string]bool) {
+	_ = slot
 	include := make(map[string]bool)
 	exclude := make(map[string]bool)
 
@@ -172,7 +175,7 @@ func ResolveOccasionPreferences(occasion, text, sceneHint, slot string) (map[str
 		if sceneHint != "" {
 			normScene = taxonomy.NormalizeSceneTag(sceneHint, "")
 		}
-		if normScene == "bed" || slot == "late_night" {
+		if normScene == "bed" {
 			include["lounge"] = true
 		} else if normScene == "balcony" {
 			include["outing"] = true
@@ -208,33 +211,39 @@ func IsPreview(item assets.Asset) bool {
 	return false
 }
 
-// Wearable returns true if the asset represents a daily wearable outfit for the given slot.
-func Wearable(item assets.Asset, slot string) bool {
+// HasDailyPhoto reports material coverage: whether a normal (non-preview, non-reference,
+// non-event) photo exists for this outfit. It is a catalog fact, never a character ability
+// or willingness claim.
+func HasDailyPhoto(item assets.Asset) bool {
 	return !IsPreview(item) &&
 		item.Mode != "reference" &&
+		item.OutfitType != "try_on_only" &&
 		!assets.IsEventAsset(item) &&
-		item.OutfitType == "daily" &&
-		item.TimeSlot == slot &&
-		item.Room == "home" &&
-		item.MediaType == "image"
+		strings.TrimSpace(item.Outfit) != ""
 }
 
-// Fact constructs a standard non-image wardrobe/state result map.
-func Fact(state map[string]any, slot, mode, reason string, extra map[string]any) map[string]any {
-	guidance := map[string]string{
-		"fitting_request":    "本轮涉及试穿，画面以试穿工具返回的信息为准。",
-		"limit_reached":      "本次不附图。按角色性格自然婉拒这次试穿，顺着话题聊，不约定下次时间。",
-		"outfit_unavailable": "本次不附图。自然询问想看哪一款，不虚构换衣过程、故障或发图承诺。",
-		"scene_unavailable":  "本次不附图。顺着最新聊的话题自然文字接话，严禁提及拍照失败、手机、相机、衣柜或不出画。",
+func displayOutfitName(item assets.Asset) string {
+	if strings.TrimSpace(item.OutfitName) != "" {
+		return item.OutfitName
 	}
-	promptCtx, ok := guidance[reason]
+	return item.Outfit
+}
+
+// Fact constructs a standard non-image wardrobe/visual result map with no life facts
+// and no persona/tone prompt. Messages only state verifiable facts.
+func Fact(mode, reason string, extra map[string]any) map[string]any {
+	messages := map[string]string{
+		"fitting_request":         "当前为试穿查询，不发送生活照。",
+		"limit_reached":           "本次试穿次数已达上限。",
+		"outfit_unavailable":      "未找到符合该穿搭的可用照片。",
+		"scene_unavailable":       "未找到符合条件的照片。",
+		"wardrobe":                "已返回衣橱素材覆盖。",
+		"preview":                 "已选择试穿照。",
+		"life_simulation_removed": "生活模拟已移除，本次无作用。",
+	}
+	msg, ok := messages[reason]
 	if !ok {
-		promptCtx = "本次不附图。" + reason
-	}
-	dailyOutfit, _ := state["daily_outfit"].(string)
-	currentRoom, _ := state["current_room"].(string)
-	if currentRoom == "" {
-		currentRoom = "home"
+		msg = "本次未选择照片。"
 	}
 	res := map[string]any{
 		"ok":                   true,
@@ -242,18 +251,20 @@ func Fact(state map[string]any, slot, mode, reason string, extra map[string]any)
 		"reason":               reason,
 		"should_send_image":    false,
 		"is_sticky":            false,
-		"daily_outfit":         dailyOutfit,
-		"time_slot":            slot,
+		"resend":               false,
+		"daily_outfit":         "",
+		"time_slot":            "",
 		"scene_tag":            "",
 		"item_id":              "",
 		"media_path":           nil,
 		"raw_media_path":       nil,
 		"media_type":           "image",
 		"activity":             "",
-		"room":                 currentRoom,
-		"active_event":         state["active_event"],
-		"prompt_context":       promptCtx,
+		"room":                 "",
+		"active_event":         nil,
+		"prompt_context":       "",
 		"changes_daily_outfit": false,
+		"message":              msg,
 	}
 	for k, v := range extra {
 		res[k] = v
@@ -290,10 +301,137 @@ func Resolve(items []assets.Asset, hint string) string {
 			return oid
 		}
 	}
+	if len(found) > 1 {
+		return ""
+	}
+	// Unique name substring fallback (e.g. "风衣" -> "卡其风衣") for natural visual queries.
+	if utf8.RuneCountInString(key) >= 2 {
+		subFound := make(map[string]struct{})
+		for _, item := range items {
+			if item.OutfitName != "" && strings.Contains(strings.ToLower(item.OutfitName), key) {
+				subFound[item.Outfit] = struct{}{}
+			}
+		}
+		if len(subFound) == 1 {
+			for oid := range subFound {
+				return oid
+			}
+		}
+	}
 	return ""
 }
 
+// ResolveFromText extracts an explicit outfit condition from natural language.
+// matched=true with outfit!="" means a unique visual outfit condition was found.
+// unavailable=true means the text named a garment/outfit that is not uniquely available
+// and must be a miss rather than silently falling back to another outfit.
+func ResolveFromText(items []assets.Asset, text string) (outfit string, matched bool, unavailable bool) {
+	if strings.TrimSpace(text) == "" {
+		return "", false, false
+	}
+	type aliasMatch struct {
+		size   int
+		outfit string
+	}
+	var matches []aliasMatch
+	lowText := strings.ToLower(text)
+	for _, x := range items {
+		if strings.TrimSpace(x.Outfit) == "" {
+			continue
+		}
+		candidates := make([]string, 0, 2+len(x.Aliases))
+		candidates = append(candidates, x.Outfit, x.OutfitName)
+		candidates = append(candidates, x.Aliases...)
+		for _, a := range candidates {
+			a = strings.TrimSpace(a)
+			if a == "" {
+				continue
+			}
+			runeLen := utf8.RuneCountInString(a)
+			if runeLen < 2 {
+				continue
+			}
+			if strings.Contains(lowText, strings.ToLower(a)) && !HasNegatedTerm(text, aliasNegationPrefixes, a, 4) {
+				matches = append(matches, aliasMatch{size: runeLen, outfit: x.Outfit})
+			}
+		}
+	}
+	if len(matches) > 0 {
+		longest := 0
+		for _, m := range matches {
+			if m.size > longest {
+				longest = m.size
+			}
+		}
+		ids := make(map[string]struct{})
+		for _, m := range matches {
+			if m.size == longest {
+				ids[m.outfit] = struct{}{}
+			}
+		}
+		if len(ids) != 1 {
+			return "", false, true
+		}
+		for id := range ids {
+			return id, true, false
+		}
+	}
+	// Concrete garment nouns ("风衣", "睡衣", ...) may refer to a catalog outfit by
+	// containing name even when the full outfit_name is not spoken verbatim.
+	outfitKeywords := append(append([]string{}, specificGarments...), "睡衣", "居家服", "家居服")
+	var keywordMatches []aliasMatch
+	for _, kw := range outfitKeywords {
+		lowKw := strings.ToLower(kw)
+		if lowKw == "" || !strings.Contains(lowText, lowKw) {
+			continue
+		}
+		if HasNegatedTerm(text, aliasNegationPrefixes, kw, 4) {
+			continue
+		}
+		ids := make(map[string]struct{})
+		for _, x := range items {
+			if strings.TrimSpace(x.Outfit) == "" {
+				continue
+			}
+			parts := append([]string{x.Outfit, x.OutfitName}, x.Aliases...)
+			hay := strings.ToLower(strings.Join(parts, " "))
+			if strings.Contains(hay, lowKw) {
+				ids[x.Outfit] = struct{}{}
+			}
+		}
+		for id := range ids {
+			keywordMatches = append(keywordMatches, aliasMatch{size: utf8.RuneCountInString(lowKw), outfit: id})
+		}
+	}
+	if len(keywordMatches) > 0 {
+		longest := 0
+		for _, m := range keywordMatches {
+			if m.size > longest {
+				longest = m.size
+			}
+		}
+		ids := make(map[string]struct{})
+		for _, m := range keywordMatches {
+			if m.size == longest {
+				ids[m.outfit] = struct{}{}
+			}
+		}
+		if len(ids) != 1 {
+			return "", true, true
+		}
+		for id := range ids {
+			return id, true, false
+		}
+	}
+	if hasPositiveSpecificGarment(text) {
+		return "", true, true
+	}
+	return "", false, false
+}
+
 // Detect classifies natural-language text into "wardrobe", "wear", "try_on", or "daily".
+// The legacy "wear" classification is retained solely so callers can return a recognizable
+// no-op result; it must never modify life state.
 func Detect(text string) string {
 	if wardrobeDetectRe.MatchString(text) {
 		return "wardrobe"
@@ -314,6 +452,9 @@ type fittingEvent struct {
 }
 
 func extractFittings(state map[string]any, now, window float64) []fittingEvent {
+	if state == nil {
+		return nil
+	}
 	rawList, ok := state["fittings"]
 	if !ok || rawList == nil {
 		return nil
@@ -358,7 +499,9 @@ func RecordPreview(state map[string]any, now float64, outfit, path string, windo
 	state["last_mode"] = "try_on"
 }
 
-// Evaluate runs wardrobe/try_on/wear evaluation matching core/wardrobe.py:evaluate.
+// Evaluate runs pure visual wardrobe lookup / try-on preview selection.
+// It never reads or writes life-state fields (daily_outfit, current_room, active_event,
+// sticky_state, last_try_on_occasion) and never emits persona/mood prompts.
 func Evaluate(
 	state map[string]any,
 	items []assets.Asset,
@@ -369,6 +512,7 @@ func Evaluate(
 	occasion, sceneHint, characterID string,
 	rng *rand.Rand,
 ) map[string]any {
+	_ = slot
 	if characterID != "" {
 		targetCID := strings.TrimSpace(characterID)
 		defaultCID := cfg.DefaultCharacterID
@@ -394,6 +538,19 @@ func Evaluate(
 			previews = append(previews, x)
 		}
 	}
+	sceneFilter := strings.TrimSpace(sceneHint)
+	if sceneFilter != "" {
+		sceneFilter = taxonomy.NormalizeSceneTag(sceneFilter, "")
+	}
+	scenePreviews := previews
+	if sceneFilter != "" {
+		scenePreviews = nil
+		for _, x := range previews {
+			if taxonomy.NormalizeSceneTag(x.SceneTag, "default") == sceneFilter {
+				scenePreviews = append(scenePreviews, x)
+			}
+		}
+	}
 
 	tryOnMinutes := cfg.TryOnMinutes
 	if tryOnMinutes <= 0 {
@@ -410,39 +567,36 @@ func Evaluate(
 	if remaining < 0 {
 		remaining = 0
 	}
-	fatigue := count
-	if fatigue > 3 {
-		fatigue = 3
-	}
 	quota := map[string]any{
 		"attempt_count": count,
 		"remaining":     remaining,
-		"fatigue_level": fatigue,
 		"limit_reached": count >= limit,
 	}
 
-	daily := make(map[string]string)
+	// Material coverage across the whole catalog: counts describe photos, never willingness.
+	dailyCounts := make(map[string]int)
+	dailyNames := make(map[string]string)
 	var dailyOrder []string
+	dailyPhotoTotal := 0
 	for _, x := range items {
-		if Wearable(x, slot) {
-			name := x.OutfitName
-			if name == "" {
-				name = x.Outfit
-			}
-			if _, exists := daily[x.Outfit]; !exists {
-				dailyOrder = append(dailyOrder, x.Outfit)
-			}
-			daily[x.Outfit] = name
+		if !HasDailyPhoto(x) {
+			continue
 		}
+		dailyPhotoTotal++
+		if _, exists := dailyNames[x.Outfit]; !exists {
+			dailyOrder = append(dailyOrder, x.Outfit)
+			dailyNames[x.Outfit] = displayOutfitName(x)
+		}
+		dailyCounts[x.Outfit]++
 	}
-	mirrorIDs := make(map[string]bool)
+	tryOnCounts := make(map[string]int)
 	for _, x := range previews {
-		mirrorIDs[x.Outfit] = true
+		tryOnCounts[x.Outfit]++
 	}
-	var both []string
-	for _, oid := range dailyOrder {
-		if mirrorIDs[oid] {
-			both = append(both, daily[oid])
+	tryOnOutfitTotal := 0
+	for oid := range tryOnCounts {
+		if strings.TrimSpace(oid) != "" {
+			tryOnOutfitTotal++
 		}
 	}
 
@@ -452,63 +606,65 @@ func Evaluate(
 		for _, x := range previews {
 			oid := x.Outfit
 			cat := ClassifyOutfit(x)
-			name := x.OutfitName
-			if name == "" {
-				name = oid
-			}
+			name := displayOutfitName(x)
 			if _, exists := optionsMap[oid]; !exists {
 				optionOrder = append(optionOrder, oid)
 			}
-			_, canWear := daily[oid]
 			optionsMap[oid] = map[string]any{
-				"id":        oid,
-				"name":      name,
-				"can_wear":  canWear,
-				"is_lounge": cat == "lounge",
-				"occasion":  cat,
+				"id":            oid,
+				"name":          name,
+				"is_lounge":     cat == "lounge",
+				"occasion":      cat,
+				"try_on_photos": tryOnCounts[oid],
+				"daily_photos":  dailyCounts[oid],
+				"has_daily":     dailyCounts[oid] > 0,
+			}
+		}
+		// Keep daily-only outfits visible as catalog coverage too.
+		for _, oid := range dailyOrder {
+			if _, exists := optionsMap[oid]; exists {
+				continue
+			}
+			first := assets.Asset{Outfit: oid, OutfitName: dailyNames[oid]}
+			for _, x := range items {
+				if x.Outfit == oid && HasDailyPhoto(x) {
+					first = x
+					break
+				}
+			}
+			cat := ClassifyOutfit(first)
+			optionOrder = append(optionOrder, oid)
+			optionsMap[oid] = map[string]any{
+				"id":            oid,
+				"name":          dailyNames[oid],
+				"is_lounge":     cat == "lounge",
+				"occasion":      cat,
+				"try_on_photos": tryOnCounts[oid],
+				"daily_photos":  dailyCounts[oid],
+				"has_daily":     dailyCounts[oid] > 0,
 			}
 		}
 		outfitsList := make([]map[string]any, 0, len(optionOrder))
-		var outingNames, loungeNames, allNames []string
 		for _, oid := range optionOrder {
-			opt := optionsMap[oid]
-			outfitsList = append(outfitsList, opt)
-			name := opt["name"].(string)
-			allNames = append(allNames, name)
-			if opt["is_lounge"].(bool) {
-				loungeNames = append(loungeNames, name)
-			} else {
-				outingNames = append(outingNames, name)
-			}
+			outfitsList = append(outfitsList, optionsMap[oid])
 		}
 		extra := cloneMap(quota)
 		extra["outfits"] = outfitsList
-		extra["wearable"] = daily
-		result := Fact(state, slot, mode, "wardrobe", extra)
+		// Compatibility map: outfits covered by daily photo material. This is material
+		// coverage, not a character ability or formal outfit selection.
+		extra["wearable"] = dailyNames
+		extra["material_coverage"] = map[string]any{
+			"daily_photos":   dailyPhotoTotal,
+			"try_on_outfits": tryOnOutfitTotal,
+		}
+		return Fact(mode, "wardrobe", extra)
+	}
 
-		var parts []string
-		parts = append(parts, "本次不附图。")
-		if len(outingNames) > 0 {
-			parts = append(parts, "外出穿搭可试穿："+strings.Join(outingNames, "、")+"。")
-		}
-		if len(loungeNames) > 0 {
-			parts = append(parts, "居家/睡衣可试穿："+strings.Join(loungeNames, "、")+"。")
-		}
-		if len(outingNames) == 0 && len(loungeNames) == 0 {
-			parts = append(parts, "可试穿："+strings.Join(allNames, "、")+"。")
-		}
-		if len(both) > 0 && count < limit {
-			parts = append(parts, "可以先展示再选作今天穿搭的有"+strings.Join(both, "、")+"。")
-		}
-		if len(dailyOrder) > 0 {
-			dailyNames := make([]string, 0, len(dailyOrder))
-			for _, oid := range dailyOrder {
-				dailyNames = append(dailyNames, daily[oid])
-			}
-			parts = append(parts, "日常可选"+strings.Join(dailyNames, "、")+"。只回答所问，不主动承诺拍照。")
-		}
-		result["prompt_context"] = strings.Join(parts, "")
-		return result
+	// Legacy formal wear mode is a no-op; keep the response recognizable per old protocol.
+	if mode == "wear" {
+		return Fact("wear", "life_simulation_removed", map[string]any{
+			"changes_daily_outfit": false,
+		})
 	}
 
 	if mode == "try_on" && count >= limit && !resend {
@@ -518,17 +674,19 @@ func Evaluate(
 		}
 		extra := cloneMap(quota)
 		extra["retry_after_seconds"] = retryAfter
-		return Fact(state, slot, mode, "limit_reached", extra)
+		return Fact("try_on", "limit_reached", extra)
+	}
+	if mode == "try_on" && !resend && sceneFilter != "" && len(scenePreviews) == 0 {
+		return Fact("try_on", "scene_unavailable", quota)
 	}
 
 	randomRequest := hint == "随机" || hint == "random" || hint == "换一件"
 	if randomRequest {
 		hint = ""
 	}
-	if hint == "这套" || hint == "上一套" || hint == "这套衣服" || hint == "刚才那套" ||
-		(mode == "wear" && hint == "" && strings.Contains(text, "这套")) {
+	if hint == "这套" || hint == "上一套" || hint == "这套衣服" || hint == "刚才那套" {
 		if len(history) == 0 {
-			return Fact(state, slot, mode, "outfit_unavailable", quota)
+			return Fact("try_on", "outfit_unavailable", quota)
 		}
 		hint = history[len(history)-1].Outfit
 	}
@@ -539,98 +697,31 @@ func Evaluate(
 	}
 
 	if hint == "" && !resend && !randomRequest {
-		type aliasMatch struct {
-			size   int
-			outfit string
-		}
-		var matches []aliasMatch
-		lowText := strings.ToLower(text)
-		for _, x := range items {
-			candidates := make([]string, 0, 1+len(x.Aliases))
-			candidates = append(candidates, x.Outfit)
-			candidates = append(candidates, x.Aliases...)
-			for _, a := range candidates {
-				runeLen := utf8.RuneCountInString(a)
-				if runeLen < 2 {
-					continue
-				}
-				if strings.Contains(lowText, strings.ToLower(a)) && !HasNegatedTerm(text, aliasNegationPrefixes, a, 4) {
-					matches = append(matches, aliasMatch{size: runeLen, outfit: x.Outfit})
-				}
+		if matchedOutfit, matched, unavailable := ResolveFromText(items, text); matched {
+			if unavailable || matchedOutfit == "" {
+				return Fact(mode, "outfit_unavailable", quota)
 			}
-		}
-		if len(matches) > 0 {
-			longest := 0
-			for _, m := range matches {
-				if m.size > longest {
-					longest = m.size
-				}
+			if mode == "try_on" {
+				oid = matchedOutfit
 			}
-			ids := make(map[string]struct{})
-			for _, m := range matches {
-				if m.size == longest {
-					ids[m.outfit] = struct{}{}
-				}
-			}
-			if len(ids) != 1 {
-				return Fact(state, slot, mode, "outfit_unavailable", quota)
-			}
-			for id := range ids {
-				oid = id
-			}
-		} else if mode == "wear" && len(history) > 0 && text == "" {
-			oid = history[len(history)-1].Outfit
 		} else if mode == "try_on" {
-			// Priority 2: explicit unknown garment noun -> honest outfit_unavailable.
+			// Unknown specific garment nouns are honest misses; open requests proceed to pool.
 			if hasPositiveSpecificGarment(text) {
-				return Fact(state, slot, mode, "outfit_unavailable", quota)
+				return Fact(mode, "outfit_unavailable", quota)
 			}
-			// Priority 3: occasion / exclusion preference -> proceed to filtered pool.
 			textInc, textExc := ResolveOccasionPreferences(occasion, text, "", "")
 			if len(textInc) == 0 && len(textExc) == 0 {
-				// Priority 4 vs unknown specific description: open requests proceed, specific unknowns reject.
 				if specificTryOnRe.MatchString(text) && !openTryOnRe.MatchString(text) {
-					return Fact(state, slot, mode, "outfit_unavailable", quota)
+					return Fact(mode, "outfit_unavailable", quota)
 				}
 			}
 		}
 	}
 
-	if mode == "wear" {
-		dailyName, isDaily := daily[oid]
-		if !isDaily {
-			result := Fact(state, slot, mode, "outfit_unavailable", nil)
-			if mirrorIDs[oid] {
-				ctx := "本次不附图。接住对方的喜欢，按角色偏好自然表达今天想穿别的。不描述尝试失败，不编造故障，不宣称已选定。"
-				if len(both) > 0 && count < limit {
-					ctx += "若提议先看再决定，只从这些款式选：" + strings.Join(both, "、") + "。"
-				} else {
-					ctx += "聊当下的穿搭感受，不主动提议再试或拍照。"
-				}
-				result["prompt_context"] = ctx
-			}
-			return result
-		}
-		result := Fact(state, slot, mode, "outfit_selected", map[string]any{"outfit_id": oid})
-		if allow {
-			prevDaily, _ := state["daily_outfit"].(string)
-			changed := prevDaily != oid
-			result["changes_daily_outfit"] = changed
-			if changed {
-				state["daily_outfit"] = oid
-				state["sticky_state"] = nil
-				state["current_room"] = "home"
-				state["last_mode"] = "daily"
-			}
-			result["daily_outfit"] = oid
-			result["prompt_context"] = fmt.Sprintf("本次不附图。今天选定了%s。", dailyName)
-		} else {
-			result["reason"] = "not_applied"
-		}
-		return result
+	if mode != "try_on" {
+		return Fact(mode, "outfit_unavailable", quota)
 	}
 
-	// mode == "try_on"
 	var pool []assets.Asset
 	if resend {
 		if len(history) > 0 {
@@ -642,7 +733,7 @@ func Evaluate(
 			}
 		}
 	} else if hint != "" || oid != "" {
-		for _, x := range previews {
+		for _, x := range scenePreviews {
 			if x.Outfit == oid {
 				pool = append(pool, x)
 			}
@@ -652,13 +743,13 @@ func Evaluate(
 		for _, e := range history {
 			used[e.Outfit] = true
 		}
-		for _, x := range previews {
+		for _, x := range scenePreviews {
 			if !used[x.Outfit] {
 				pool = append(pool, x)
 			}
 		}
 		if len(pool) == 0 {
-			pool = append(pool, previews...)
+			pool = append(pool, scenePreviews...)
 		}
 		if len(history) > 0 {
 			lastOutfit := history[len(history)-1].Outfit
@@ -674,13 +765,6 @@ func Evaluate(
 		}
 
 		incOcc, excOcc := ResolveOccasionPreferences(occasion, text, sceneHint, slot)
-		if len(incOcc) == 0 && len(excOcc) == 0 && len(history) > 0 {
-			if rawRem, ok := state["last_try_on_occasion"].(string); ok {
-				if rem, ok := occasionAliases[strings.ToLower(strings.TrimSpace(rawRem))]; ok {
-					incOcc[rem] = true
-				}
-			}
-		}
 		if len(excOcc) > 0 {
 			var kept []assets.Asset
 			for _, x := range pool {
@@ -690,7 +774,7 @@ func Evaluate(
 			}
 			pool = kept
 			if len(pool) == 0 {
-				for _, x := range previews {
+				for _, x := range scenePreviews {
 					if !excOcc[ClassifyOutfit(x)] {
 						pool = append(pool, x)
 					}
@@ -732,33 +816,10 @@ func Evaluate(
 				}
 			}
 		}
-
-		primaryOccasion := ""
-		for _, o := range []string{"outing", "lounge", "casual"} {
-			if incOcc[o] {
-				primaryOccasion = o
-				break
-			}
-		}
-		if primaryOccasion == "" && excOcc["lounge"] && !excOcc["outing"] {
-			primaryOccasion = "outing"
-		}
-		if primaryOccasion != "" && allow {
-			state["last_try_on_occasion"] = primaryOccasion
-		}
 	}
 
 	if len(pool) == 0 {
-		result := Fact(state, slot, mode, "outfit_unavailable", quota)
-		if !resend {
-			if dailyName, ok := daily[oid]; ok {
-				result["prompt_context"] = fmt.Sprintf(
-					"本次不附图。可以聊聊%s，问对方今天想不想选它。不声称已换上，不编造故障或承诺试拍。",
-					dailyName,
-				)
-			}
-		}
-		return result
+		return Fact("try_on", "outfit_unavailable", quota)
 	}
 
 	var pic assets.Asset
@@ -774,54 +835,34 @@ func Evaluate(
 	if allow && !resend {
 		n++
 	}
-	var context string
-	if !allow {
-		context = "本次不附图。自然接话，不声称已经拍照或发图。"
-	} else if resend {
-		context = "重发之前的试穿照，沿用原来的画面。" + pic.Activity
-	} else {
-		var mood string
-		switch n {
-		case 1:
-			mood = "可以期待对方的评价。"
-		case 2:
-			mood = "可以轻松调侃或比较两套的风格。"
-		default:
-			mood = "可以稍显疲惫，也可以继续聊衣服本身。"
-		}
-		context = fmt.Sprintf(
-			"%s 围绕眼前的穿搭和对方的话自然互动。%s语气随角色和上下文自由选择，不主动安排后续，也不提前拒绝未提出的请求。",
-			pic.Activity, mood,
-		)
-	}
-
 	remAfter := limit - n
 	if remAfter < 0 {
 		remAfter = 0
 	}
-	fatAfter := n
-	if fatAfter > 3 {
-		fatAfter = 3
+	message := "已选择试穿照。"
+	if resend {
+		message = "已选择上一张试穿照用于重发。"
 	}
-	result := Fact(state, slot, mode, "preview", map[string]any{
+	result := Fact("try_on", "preview", map[string]any{
 		"outfit_id":     pic.Outfit,
 		"resend":        resend,
 		"attempt_count": n,
 		"remaining":     remAfter,
-		"fatigue_level": fatAfter,
 		"limit_reached": false,
+		"message":       message,
 	})
 	result["item_id"] = pic.ID
 	result["scene_tag"] = "mirror"
 	result["activity"] = pic.Activity
 	result["room"] = pic.Room
+	result["time_slot"] = pic.TimeSlot
+	result["media_type"] = pic.MediaType
 	result["should_send_image"] = allow
 	if allow {
 		result["media_path"] = pic.AbsPath
 	} else {
 		result["media_path"] = nil
 	}
-	result["prompt_context"] = context
 	return result
 }
 

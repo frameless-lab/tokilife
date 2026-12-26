@@ -1,7 +1,7 @@
-# Feiyu Virtual Life V1.0 设计与架构规范
+# TokiLife V1.0 设计与架构规范
 
 > 状态：V1.0 Scope Locked（2026-12-10）\
-> 适用仓库：`feiyu-virtual-life`
+> 适用仓库：`tokilife`
 
 ---
 
@@ -22,7 +22,7 @@
 **验收示例**：上游明确角色穿开衫在阳台吹风，而图库只有客厅照片，本轮应不附图。验收时检查是否误发客厅照片或注入矛盾的活动描述。跨会话能否记住昨天的约定由上游负责。
 
 ### 1.2 1.0 最小可用矩阵与内容配比
-随包镜头、场景与图片类型见[示例素材清单](../assets-sample/manifest.json)。
+具体镜头、同场景配对方式与三日体验验收见[原创基础素材库制作计划](V1_STARTER_PACK.md)。
 
 - **空间范围**：锁定 1–2 个核心房间（如卧室/客厅主视角样板间，可扩展至特勤处常驻据点）。
 - **光影套数**：每套房间严格锁定 **2 套光影**——`day`（白天自然光）与 `night_lamp`（深夜台灯暖光）。
@@ -48,7 +48,7 @@
 ## 2. 代码与资产物理隔离及跨平台架构
 
 ### 2.1 代码与资产物理隔离
-- **独立代码仓**：`feiyu-virtual-life` 仅存放核心引擎代码、平台薄适配层、离线工具脚本、极简示例（`assets-sample/`）与设计文档。
+- **独立代码仓**：`tokilife` 仅存放核心引擎代码、平台薄适配层、离线工具脚本、极简示例（`assets-sample/`）与设计文档。
 - **外部路径注入**：海量真实媒体资产与运行期状态文件通过外部可配置路径 `assets_dir` 与 `state_dir` 挂载（由部署方分别指定素材库及宿主运行数据目录）。
 - **Git 隔离原则**：`.gitignore` 明确排除 `*.blend`、`*.mp4`、私有 `.env` / 本地配置、真实 `assets/` 及运行期 `life_state.json`，在 `assets-sample/` 保留极简目录结构示例，角色制作 Skill 随附[原创默认画风锚](../.agents/skills/character-card-builder/assets/style-anchor.png)。
 
@@ -164,8 +164,8 @@
 
 | 里程碑 | 阶段目标 | 核心交付物 |
 | --- | --- | --- |
-| **M1（当前）** | 建仓与协议落盘 | 初始化 `feiyu-virtual-life` 独立仓库骨架、`.gitignore`、`FEIYU_LIFE_V1_SPEC.md` 及现有资产摸底报告。 |
+| **M1（历史）** | 建仓与协议落盘 | 初始化 `tokilife` 独立仓库骨架、`.gitignore`、`FEIYU_LIFE_V1_SPEC.md` 及现有资产摸底报告。 |
 | **M2** | 样板间通关与 GIF 工具固化 | 跑通 1 个核心样板间（`day` + `night_lamp` × 2–3 套穿搭），固化 `assets_dir` 扫描生成 `manifest.json` 脚本及 FFmpeg `< 3MB` 高清循环 GIF 压制脚本。 |
 | **M3（1.0 上线）** | 核心抽离与 AstrBot 1.0 上线 | 实现 `core/` 纯 Python 状态机与 `adapters/astrbot/` 薄适配层，完成无私有参数限制的纯文本模型（含 **DeepSeek 官方纯文本 API**）兼容性实测并上线。 |
 | **M4（1.0 封箱）** | 多 API 兼容压测与发布 | 验证纯文本与可选能力降级，完善公开样例及 GitHub Pages 单文件静态交互演示。 |
-| **M5（1.5 扩展）** | 视觉扩充与跨端桥接 | [火山 API 异步补图](ASYNC_VISUAL_REPLENISHMENT.md)、跨端状态共享与外部渲染联动，详见[演进路线](OPEN_SOURCE_INSPIRATION_AND_ROADMAP.md)。 |
+| **M5（1.5 扩展）** | 视觉扩充与跨端桥接 | [火山 API 异步补图](ASYNC_VISUAL_REPLENISHMENT.md)、跨端状态共享与外部渲染联动，详见[演进路线](ROADMAP.md)。 |

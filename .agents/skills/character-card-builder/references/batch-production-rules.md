@@ -7,9 +7,9 @@
 
 ## 批产与成本保护
 
-1. 按阶段、模型拆批，每次调用显式指定 `--provider volcengine_seedream` 与 `--model`。用 `--batch character_tasks.json --estimate-only` 做离线估算，并用 [6 元档实扣基准](../../../../docs/SEEDREAM_CHARACTER_PIPELINE.md#模型实扣与耗时基准)核对预算。
-2. 阶段 1 需要逐角色人工验收，只有标记为 `ACCEPTED` 的正脸能进入阶段 2。阶段 2 批次使用 `--transparent`，或在对应镜头项中写入 `"transparent": true`。
-3. 将阶段 3B 的 5.0-flash 日常和阶段 4 的 5.5 高难镜头分开执行，保留全局唯一 `shot_id` 与独立批次归档。用 `--only` 按镜头编号返工。
+1. 按阶段、模型拆批，在 Studio「批次 JSON」中导入制作单，核对 `provider`、`model` 和待产镜头，预估费用，并用 [6 元档实扣基准](../../../../docs/SEEDREAM_CHARACTER_PIPELINE.md#模型实扣与耗时基准)核对预算。
+2. 阶段 1 需要逐角色人工验收，只有标记为 `ACCEPTED` 的正脸能进入阶段 2。阶段 2 在对应镜头项中写入 `"transparent": true`。
+3. 将阶段 3B 的 5.0-flash 日常和阶段 4 的 5.5 高难镜头分开执行，保留全局唯一 `shot_id` 与独立批次归档。在 Studio 成片预览中选择对应镜头重跑。
 
 ## 验收状态机
 

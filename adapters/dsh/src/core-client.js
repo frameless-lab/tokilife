@@ -5,6 +5,8 @@
  * (revision: v1-r2, SHA-256: dc91ef89d1c778551c69889a306b947bd491bffdd97ad4732935ab61b95d988b).
  */
 
+import { localFetch } from './local-fetch.js'
+
 export const CONTRACT_STATUS = 'ALIGNED_WITH_V1_R2'
 export const CONTRACT_REVISION = 'v1-r2'
 export const CONTRACT_SHA256 = 'dc91ef89d1c778551c69889a306b947bd491bffdd97ad4732935ab61b95d988b'
@@ -20,7 +22,6 @@ export const DeliveryStatus = Object.freeze({
 
 export const CORE_ENDPOINTS = Object.freeze({
   healthz: '/healthz',
-  evaluate: '/v1/life/evaluate',
   deliveryStatus: (deliveryId) => `/v1/deliveries/${encodeURIComponent(deliveryId)}`,
   confirmDelivery: (deliveryId) => `/v1/deliveries/${encodeURIComponent(deliveryId)}/confirm`,
   releaseDelivery: (deliveryId) => `/v1/deliveries/${encodeURIComponent(deliveryId)}/release`,
@@ -69,76 +70,12 @@ function createTimedSignal(timeoutMs, parentSignal) {
   const timer = setTimeout(() => {
     controller.abort(new Error(`timeout after ${timeoutMs}ms`))
   }, Math.max(50, Number(timeoutMs) || 1500))
-  timer.unref?.()
   return {
     signal: controller.signal,
     cleanup: () => {
       clearTimeout(timer)
       parentSignal?.removeEventListener('abort', onParentAbort)
     },
-  }
-}
-
-/**
- * Parse the `Idempotency-Replayed` HTTP response header (`'true'` / `'false'`).
- * @param {Headers | Record<string, string> | undefined} headers
- * @returns {boolean}
- */
-function parseIdempotencyReplayed(headers) {
-  if (!headers) return false
-  const raw = typeof headers.get === 'function'
-    ? headers.get('idempotency-replayed')
-    : (headers['idempotency-replayed'] ?? headers['Idempotency-Replayed'])
-  return String(raw || '').trim().toLowerCase() === 'true'
-}
-
-/**
- * Normalize a Core v1-r2 `POST /v1/life/evaluate` response into plugin-internal shape.
- * @param {Record<string, any>} raw
- * @param {{ baseUrl: string, replayed?: boolean }} meta
- */
-export function normalizeEvaluateResponse(raw, meta) {
-  const data = raw && typeof raw === 'object' ? raw : {}
-  const ok = data.ok === true
-  const shouldSendImage = data.should_send_image === true
-  const relativeMediaUrl = typeof data.media_url === 'string' && data.media_url.length > 0 ? data.media_url : null
-  const absoluteMediaUrl = relativeMediaUrl ? resolveSignedMediaUrl(relativeMediaUrl, meta.baseUrl) : null
-  const relativeOpaqueMediaUrl =
-    typeof data.opaque_media_url === 'string' && data.opaque_media_url.length > 0 ? data.opaque_media_url : null
-  const absoluteOpaqueMediaUrl = relativeOpaqueMediaUrl
-    ? resolveSignedMediaUrl(relativeOpaqueMediaUrl, meta.baseUrl)
-    : null
-
-  return {
-    ok,
-    httpOk: true,
-    replayed: Boolean(meta.replayed),
-    room: data.room ?? null,
-    timeSlot: data.time_slot ?? null,
-    dailyOutfit: data.daily_outfit ?? null,
-    activity: data.activity ?? '',
-    activeEvent: data.active_event ?? null,
-    sceneTag: data.scene_tag ?? null,
-    itemId: data.item_id ?? null,
-    mediaType: data.media_type ?? null,
-    isSticky: Boolean(data.is_sticky),
-    message: data.message ?? '',
-    promptContext: String(data.prompt_context ?? '').trim(),
-    shouldSendImage,
-    deliveryId: typeof data.delivery_id === 'string' && data.delivery_id.length > 0 ? data.delivery_id : null,
-    mediaUrl: absoluteMediaUrl,
-    opaqueMediaUrl: absoluteOpaqueMediaUrl,
-    rawMediaUrl: relativeMediaUrl,
-    verifiedLocalPath:
-      typeof data.verified_local_path === 'string' && data.verified_local_path.length > 0
-        ? data.verified_local_path
-        : null,
-    blockingDeliveryId:
-      typeof data.blocking_delivery_id === 'string' && data.blocking_delivery_id.length > 0
-        ? data.blocking_delivery_id
-        : null,
-    altText: String(data.activity || data.message || '日常照片').trim() || '日常照片',
-    raw: data,
   }
 }
 
@@ -178,10 +115,10 @@ export class CoreHttpClient {
   constructor(options = {}) {
     this.baseUrl = String(options.baseUrl || DEFAULT_CORE_BASE_URL).replace(/\/+$/u, '')
     this.authToken = typeof options.authToken === 'string' ? options.authToken : ''
-    this.evaluateTimeoutMs = Number(options.evaluateTimeoutMs) || 1500
+    this.evaluateTimeoutMs = Number(options.evaluateTimeoutMs) || 8500
     this.deliveryTimeoutMs = Number(options.deliveryTimeoutMs) || 1500
     this.mediaProbeTimeoutMs = Number(options.mediaProbeTimeoutMs) || 1000
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch
+    this.fetchImpl = options.fetchImpl ?? localFetch
   }
 
   _authHeaders(extra = {}) {
@@ -205,74 +142,6 @@ export class CoreHttpClient {
       return { ok: Boolean(json?.ok === true), status: res.status, raw: json }
     } catch (error) {
       return { ok: false, status: 0, error: String(error?.message || error) }
-    } finally {
-      timed.cleanup()
-    }
-  }
-
-  /**
-   * Call `POST /v1/life/evaluate` with exact v1-r2 request fields.
-   * @param {{
-   *   characterId: string,
-   *   requestId: string,
-   *   userText?: string,
-   *   allowMedia?: boolean,
-   *   includeVerifiedLocalPath?: boolean,
-   *   ownerId?: string,
-   *   signal?: AbortSignal,
-   * }} params
-   */
-  async evaluate({
-    characterId,
-    requestId,
-    userText = '',
-    allowMedia = true,
-    includeVerifiedLocalPath = false,
-    mode, scene_hint, outfit_hint, occasion, prefer_gif,
-    ownerId,
-    signal,
-  }) {
-    const timed = createTimedSignal(this.evaluateTimeoutMs, signal)
-    const body = {
-      character_id: characterId,
-      request_id: requestId,
-      user_text: String(userText ?? ''),
-      allow_media: Boolean(allowMedia),
-      include_verified_local_path: Boolean(includeVerifiedLocalPath),
-      mode, scene_hint, outfit_hint, occasion, prefer_gif,
-    }
-    if (typeof ownerId === 'string' && ownerId.trim().length > 0) {
-      body.owner_id = ownerId.trim()
-    }
-
-    try {
-      const res = await this.fetchImpl(`${this.baseUrl}${CORE_ENDPOINTS.evaluate}`, {
-        method: 'POST',
-        headers: this._authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify(body),
-        signal: timed.signal,
-      })
-      if (!res.ok) {
-        return {
-          ok: false,
-          httpOk: false,
-          status: res.status,
-          reason: `http_${res.status}`,
-        }
-      }
-      const json = await res.json()
-      const replayed = parseIdempotencyReplayed(res.headers)
-      return normalizeEvaluateResponse(json, { baseUrl: this.baseUrl, replayed })
-    } catch (error) {
-      const msg = String(error?.message || error)
-      const isTimeout = msg.includes('timeout') || error?.name === 'AbortError'
-      return {
-        ok: false,
-        httpOk: false,
-        status: 0,
-        reason: isTimeout ? 'timeout' : 'network_error',
-        error: msg,
-      }
     } finally {
       timed.cleanup()
     }
@@ -398,10 +267,6 @@ export class MockCoreClient {
    * @param {{
    *   baseUrl?: string,
    *   online?: boolean,
-   *   trustedLocalPaths?: boolean,
-   *   defaultVerifiedLocalPath?: string | null,
-   *   evaluateDelayMs?: number,
-   *   evaluateHandler?: (req: any) => any,
    *   confirmHandler?: (req: any) => any,
    *   releaseHandler?: (req: any) => any,
    *   unknownHandler?: (req: any) => any,
@@ -412,10 +277,6 @@ export class MockCoreClient {
   constructor(options = {}) {
     this.baseUrl = String(options.baseUrl || DEFAULT_CORE_BASE_URL).replace(/\/+$/u, '')
     this.online = options.online ?? true
-    this.trustedLocalPaths = options.trustedLocalPaths ?? true
-    this.defaultVerifiedLocalPath = options.defaultVerifiedLocalPath ?? null
-    this.evaluateDelayMs = options.evaluateDelayMs ?? 0
-    this.evaluateHandler = options.evaluateHandler ?? null
     this.confirmHandler = options.confirmHandler ?? null
     this.releaseHandler = options.releaseHandler ?? null
     this.unknownHandler = options.unknownHandler ?? null
@@ -423,8 +284,6 @@ export class MockCoreClient {
     this.probeHandler = options.probeHandler ?? (async () => true)
     /** @type {Array<{ method: string, args: any }>} */
     this.calls = []
-    /** @type {Map<string, { fingerprint: string, raw: Record<string, any> }>} */
-    this.idempotencyCache = new Map()
     /** @type {Map<string, { delivery_id: string, character_id: string, request_id: string, item_id: string, status: string, updated_at: string }>} */
     this.deliveries = new Map()
   }
@@ -432,94 +291,6 @@ export class MockCoreClient {
   async healthz() {
     this.calls.push({ method: 'healthz', args: {} })
     return { ok: this.online, status: this.online ? 200 : 503 }
-  }
-
-  async evaluate(req) {
-    this.calls.push({ method: 'evaluate', args: req })
-    if (!this.online) return { ok: false, httpOk: false, status: 0, reason: 'network_error' }
-    if (this.evaluateDelayMs > 0) {
-      await new Promise(resolve => setTimeout(resolve, this.evaluateDelayMs))
-    }
-
-    if (req.includeVerifiedLocalPath && !this.trustedLocalPaths) {
-      return { ok: false, httpOk: false, status: 403, reason: 'http_403' }
-    }
-
-    const fingerprint = JSON.stringify({
-      user_text: String(req.userText ?? ''),
-      allow_media: req.allowMedia !== false,
-      include_verified_local_path: Boolean(req.includeVerifiedLocalPath),
-      owner_id: req.ownerId ?? null,
-      mode: req.mode ?? null,
-      scene_hint: req.scene_hint ?? null,
-      outfit_hint: req.outfit_hint ?? null,
-      prefer_gif: req.prefer_gif ?? false,
-    })
-    const cacheKey = `${req.characterId}:${req.requestId}`
-    const cached = this.idempotencyCache.get(cacheKey)
-    if (cached) {
-      if (cached.fingerprint !== fingerprint) {
-        return { ok: false, httpOk: false, status: 409, reason: 'http_409' }
-      }
-      return normalizeEvaluateResponse(cached.raw, { baseUrl: this.baseUrl, replayed: true })
-    }
-
-    // Check if an unresolved RESERVED/UNKNOWN delivery is blocking this character.
-    let blockingId = null
-    for (const d of this.deliveries.values()) {
-      if (d.character_id === req.characterId
-        && (d.status === DeliveryStatus.RESERVED || d.status === DeliveryStatus.UNKNOWN)) {
-        blockingId = d.delivery_id
-        break
-      }
-    }
-
-    const raw = this.evaluateHandler
-      ? await this.evaluateHandler(req, { blockingId })
-      : this._defaultEvaluateRaw(req, blockingId)
-
-    if (raw?.httpOk === false) return raw
-
-    const normalized = normalizeEvaluateResponse(raw, { baseUrl: this.baseUrl, replayed: false })
-    if (normalized.deliveryId && normalized.shouldSendImage) {
-      this.deliveries.set(normalized.deliveryId, {
-        delivery_id: normalized.deliveryId,
-        character_id: req.characterId,
-        request_id: req.requestId,
-        item_id: normalized.itemId || 'item_01',
-        status: DeliveryStatus.RESERVED,
-        updated_at: new Date().toISOString(),
-      })
-    }
-    this.idempotencyCache.set(cacheKey, { fingerprint, raw })
-    return normalized
-  }
-
-  _defaultEvaluateRaw(req, blockingId) {
-    const canReserve = req.allowMedia !== false && !blockingId
-    const deliveryId = canReserve ? `deliv_${this.deliveries.size + 1}` : null
-    const itemId = canReserve ? 'home_day_sofa_01' : null
-    return {
-      ok: true,
-      room: 'home',
-      time_slot: 'day',
-      daily_outfit: 'casual_home',
-      activity: '下午在客厅沙发看书',
-      active_event: null,
-      scene_tag: 'sofa',
-      item_id: itemId,
-      media_type: canReserve ? 'image' : null,
-      is_sticky: false,
-      message: canReserve ? '已选中日常照' : (blockingId ? '存在未决投递' : '仅文字回复'),
-      prompt_context: '[当前生活状态] 下午在家里客厅沙发看书，穿着日常居家服。',
-      should_send_image: canReserve,
-      delivery_id: deliveryId,
-      media_url: canReserve
-        ? `/v1/characters/${encodeURIComponent(req.characterId)}/owners/local/media/${itemId}?delivery_id=${deliveryId}&exp=9999999999&sig=mock`
-        : null,
-      verified_local_path: canReserve && req.includeVerifiedLocalPath ? this.defaultVerifiedLocalPath : null,
-      blocking_delivery_id: blockingId,
-    }
   }
 
   _transition(deliveryId, targetStatus) {

@@ -20,12 +20,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/frameless-lab/tokilife"
 	"github.com/frameless-lab/tokilife/internal/assets"
 	"github.com/frameless-lab/tokilife/internal/config"
 	"github.com/frameless-lab/tokilife/internal/imagegen"
@@ -42,12 +44,14 @@ var (
 )
 
 var builtinSceneLabels = []struct {
-	ID   string
-	Name string
+	ID       string
+	Name     string
+	TimeSlot string
+	SceneTag string
 }{
-	{"living_room_afternoon", "客厅午后"},
-	{"study_desk_day", "书桌傍晚"},
-	{"bedroom_cozy_night", "卧室柔光"},
+	{"living_room_afternoon", "客厅午后", "day", "sofa"},
+	{"study_desk_day", "书桌傍晚", "evening", "desk"},
+	{"bedroom_cozy_night", "卧室柔光", "late_night", "bed"},
 }
 
 var builtinOutfitLabels = []struct {
@@ -156,7 +160,14 @@ func New(opts Options) (*StudioServer, error) {
 		go func() {
 			defer s.jobsWG.Done()
 			for fn := range s.jobsCh {
-				fn()
+				func() {
+					defer func() {
+						if r := recover(); r != nil && s.logger != nil {
+							s.logger.Error("studio worker panic", "panic", r, "stack", string(debug.Stack()))
+						}
+					}()
+					fn()
+				}()
 			}
 		}()
 	}
@@ -225,43 +236,98 @@ func (s *StudioServer) registerRoutes() {
 	// 1-2. Frontend static & index
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
 	s.mux.HandleFunc("GET /static/{filepath...}", s.handleStatic)
+	s.registerAPIRoutes(s.mux)
+}
 
+// APIHandler serves the JSON/media routes and isolated canvas assets without the
+// standalone page shell or static assets. The management console mounts it
+// behind its own authenticated same-origin prefix so the embedded, same-skin
+// studio canvas reuses these capabilities without a second top bar.
+func (s *StudioServer) APIHandler() http.Handler {
+	mux := http.NewServeMux()
+	s.registerAPIRoutes(mux)
+	mux.HandleFunc("GET /canvas/{asset}", serveCanvasAsset)
+	return mux
+}
+
+// Only the console uses this fragment. Never serve a second standalone page.
+func serveCanvasAsset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("asset")
+	switch name {
+	case "index.html", "styles.css", "app.js", "seaside.webp", "moonlit-studio.webp":
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	raw, err := webui.StaticFS.ReadFile("static/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	switch name {
+	case "index.html":
+		_, body, start := strings.Cut(string(raw), "<body>")
+		body, _, end := strings.Cut(body, "<script")
+		if !start || !end {
+			http.Error(w, "studio canvas unavailable", http.StatusInternalServerError)
+			return
+		}
+		// Keep hidden status elements for the shared controller, omit the logo request.
+		body = strings.ReplaceAll(body, `src="/static/tokilife.svg"`, "")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		raw = []byte(body)
+	case "styles.css":
+		css := strings.NewReplacer(":root", ".studio-root", "\nbody {", "\n.studio-root {").Replace(string(raw))
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		raw = []byte(css)
+	case "app.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	default:
+		w.Header().Set("Content-Type", "image/webp")
+	}
+	_, _ = w.Write(raw)
+}
+
+func (s *StudioServer) registerAPIRoutes(mux *http.ServeMux) {
 	// 3-12. Bootstrap, settings, presets, library, replenish, characters
-	s.mux.HandleFunc("GET /api/studio/bootstrap", s.handleBootstrap)
-	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
-	s.mux.HandleFunc("POST /api/settings", s.handlePostSettings)
-	s.mux.HandleFunc("POST /api/settings/test", s.handleTestSettings)
-	s.mux.HandleFunc("GET /api/presets", s.handlePresets)
-	s.mux.HandleFunc("GET /api/studio/ref-thumbs", s.handleRefThumbs)
-	s.mux.HandleFunc("GET /api/studio/ref-thumbs/file/{category}/{filename}", s.handleRefThumbFile)
-	s.mux.HandleFunc("GET /api/studio/refpack/status", s.handleRefPackStatus)
-	s.mux.HandleFunc("POST /api/studio/refpack/download", s.handleRefPackDownload)
-	s.mux.HandleFunc("POST /api/studio/refpack/import", s.handleRefPackImport)
-	s.mux.HandleFunc("GET /api/studio/library", s.handleGetLibrary)
-	s.mux.HandleFunc("POST /api/studio/library/config", s.handlePostLibraryConfig)
-	s.mux.HandleFunc("GET /api/studio/replenish", s.handleGetReplenish)
-	s.mux.HandleFunc("POST /api/studio/replenish", s.handlePostReplenish)
-	s.mux.HandleFunc("GET /api/studio/characters", s.handleGetCharacters)
-	s.mux.HandleFunc("POST /api/studio/characters/active", s.handlePostActiveCharacter)
+	mux.HandleFunc("GET /api/studio/bootstrap", s.handleBootstrap)
+	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+	mux.HandleFunc("POST /api/settings", s.handlePostSettings)
+	mux.HandleFunc("POST /api/settings/test", s.handleTestSettings)
+	mux.HandleFunc("GET /api/presets", s.handlePresets)
+	mux.HandleFunc("GET /api/studio/ref-thumbs", s.handleRefThumbs)
+	mux.HandleFunc("GET /api/studio/ref-thumbs/file/{category}/{filename}", s.handleRefThumbFile)
+	mux.HandleFunc("GET /api/studio/refpack/original", s.handleRefOriginal)
+	mux.HandleFunc("GET /api/studio/refpack/status", s.handleRefPackStatus)
+	mux.HandleFunc("POST /api/studio/refpack/download", s.handleRefPackDownload)
+	mux.HandleFunc("POST /api/studio/refpack/import", s.handleRefPackImport)
+	mux.HandleFunc("GET /api/studio/library", s.handleGetLibrary)
+	mux.HandleFunc("POST /api/studio/library/config", s.handlePostLibraryConfig)
+	mux.HandleFunc("GET /api/studio/replenish", s.handleGetReplenish)
+	mux.HandleFunc("POST /api/studio/replenish", s.handlePostReplenish)
+	mux.HandleFunc("GET /api/studio/characters", s.handleGetCharacters)
+	mux.HandleFunc("POST /api/studio/characters/active", s.handlePostActiveCharacter)
 
 	// 13-20. Publish, builtin scenes/outfits, refs upload/promote, secure file preview
-	s.mux.HandleFunc("POST /api/studio/gallery/publish", s.handleGalleryPublish)
-	s.mux.HandleFunc("GET /api/studio/scenes", s.handleBuiltinScenes)
-	s.mux.HandleFunc("GET /api/studio/scenes/{scene_id}/file", s.handleBuiltinSceneFile)
-	s.mux.HandleFunc("GET /api/studio/outfits", s.handleBuiltinOutfits)
-	s.mux.HandleFunc("GET /api/studio/outfits/{outfit_id}/file", s.handleBuiltinOutfitFile)
-	s.mux.HandleFunc("POST /api/studio/refs/upload", s.handleRefsUpload)
-	s.mux.HandleFunc("POST /api/studio/refs/promote", s.handleRefsPromote)
-	s.mux.HandleFunc("GET /api/studio/file", s.handleServeFile)
+	mux.HandleFunc("POST /api/studio/gallery/publish", s.handleGalleryPublish)
+	mux.HandleFunc("GET /api/studio/scenes", s.handleBuiltinScenes)
+	mux.HandleFunc("GET /api/studio/scenes/{scene_id}/file", s.handleBuiltinSceneFile)
+	mux.HandleFunc("GET /api/studio/outfits", s.handleBuiltinOutfits)
+	mux.HandleFunc("GET /api/studio/outfits/{outfit_id}/file", s.handleBuiltinOutfitFile)
+	mux.HandleFunc("GET /api/studio/style-anchor/file", s.handleStyleAnchorFile)
+	mux.HandleFunc("POST /api/studio/refs/upload", s.handleRefsUpload)
+	mux.HandleFunc("POST /api/studio/refs/promote", s.handleRefsPromote)
+	mux.HandleFunc("GET /api/studio/file", s.handleServeFile)
 
 	// 21-27. Estimate, jobs, plugin import, gallery, rebuild, open output
-	s.mux.HandleFunc("POST /api/studio/estimate", s.handleEstimate)
-	s.mux.HandleFunc("POST /api/studio/jobs", s.handleCreateJob)
-	s.mux.HandleFunc("GET /api/studio/jobs/{job_id}", s.handleGetJob)
-	s.mux.HandleFunc("POST /api/studio/gallery/plugin", s.handlePluginImport)
-	s.mux.HandleFunc("GET /api/studio/gallery", s.handleGetGallery)
-	s.mux.HandleFunc("POST /api/studio/gallery/rebuild", s.handleRebuildGallery)
-	s.mux.HandleFunc("POST /api/studio/output/open", s.handleOpenOutput)
+	mux.HandleFunc("POST /api/studio/estimate", s.handleEstimate)
+	mux.HandleFunc("POST /api/studio/jobs", s.handleCreateJob)
+	mux.HandleFunc("GET /api/studio/jobs/{job_id}", s.handleGetJob)
+	mux.HandleFunc("POST /api/studio/gallery/plugin", s.handlePluginImport)
+	mux.HandleFunc("GET /api/studio/gallery", s.handleGetGallery)
+	mux.HandleFunc("POST /api/studio/gallery/rebuild", s.handleRebuildGallery)
+	mux.HandleFunc("POST /api/studio/output/open", s.handleOpenOutput)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -389,6 +455,45 @@ func (s *StudioServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(htmlStr))
 }
 
+// studioStaticContentType maps common web asset extensions explicitly before
+// falling back to mime.TypeByExtension so polluted Windows registry entries
+// (e.g. HKCR\.js -> text/plain) cannot break Studio script execution.
+func studioStaticContentType(rel string, data []byte) string {
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".html", ".htm":
+		return "text/html; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".js", ".mjs":
+		return "application/javascript; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".ico":
+		return "image/x-icon"
+	case ".woff":
+		return "font/woff"
+	case ".woff2":
+		return "font/woff2"
+	}
+	if ct := mime.TypeByExtension(filepath.Ext(rel)); ct != "" {
+		return ct
+	}
+	if len(data) > 0 {
+		return http.DetectContentType(data)
+	}
+	return ""
+}
+
 // 2. GET /static/{filepath...}
 func (s *StudioServer) handleStatic(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimLeft(r.PathValue("filepath"), "/")
@@ -396,11 +501,15 @@ func (s *StudioServer) handleStatic(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Not found")
 		return
 	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if s.staticDir != "" {
 		safePath, err := media.UnlinkedPath(s.staticDir, strings.Split(rel, "/")...)
 		if err != nil {
 			writeError(w, http.StatusNotFound, "Not found")
 			return
+		}
+		if ct := studioStaticContentType(rel, nil); ct != "" {
+			w.Header().Set("Content-Type", ct)
 		}
 		http.ServeFile(w, r, safePath)
 		return
@@ -421,9 +530,9 @@ func (s *StudioServer) handleStatic(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Not found")
 		return
 	}
-	ct := mime.TypeByExtension(filepath.Ext(rel))
+	ct := studioStaticContentType(rel, data)
 	if ct == "" {
-		ct = http.DetectContentType(data)
+		ct = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", ct)
 	w.WriteHeader(http.StatusOK)
@@ -494,6 +603,8 @@ func listBuiltinScenes() []map[string]any {
 		out = append(out, map[string]any{
 			"id":          sc.ID,
 			"name":        sc.Name,
+			"time_slot":   sc.TimeSlot,
+			"scene_tag":   sc.SceneTag,
 			"preview_url": fmt.Sprintf("/api/studio/scenes/%s/file", sc.ID),
 		})
 	}
@@ -516,21 +627,57 @@ func readBuiltinOutfit(id string) ([]byte, error) {
 	return webui.BuiltinOutfitsFS.ReadFile("builtin_outfits/" + id + ".webp")
 }
 
+// effectiveChannel returns s.channel augmented with any custom non-Flash model ID
+// configured in .local_settings.json (advanced settings).
+func (s *StudioServer) effectiveChannel() StudioChannel {
+	ch := s.channel
+	models := make([]StudioModel, len(s.channel.Models))
+	copy(models, s.channel.Models)
+	if s.settings != nil {
+		if ov, err := s.settings.EffectiveGenerationOverride(config.DefaultV2GenerationProfileID); err == nil {
+			customModel := strings.TrimSpace(ov.Model)
+			if customModel != "" && !config.IsDeprecatedFlashModel(customModel) {
+				exists := false
+				for _, m := range models {
+					if m.ID == customModel {
+						exists = true
+						break
+					}
+				}
+				if !exists {
+					models = append(models, StudioModel{
+						ID:             customModel,
+						Label:          "自定义模型 (" + customModel + ")",
+						ETAMin:         20,
+						ETAMax:         30,
+						HasTransparent: true,
+						TransETAMin:    60,
+						TransETAMax:    90,
+					})
+				}
+			}
+		}
+	}
+	ch.Models = models
+	return ch
+}
+
 // 3. GET /api/studio/bootstrap
 func (s *StudioServer) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	st, _ := s.settingsStatus()
 	hasKey, _ := st["has_api_key"].(bool)
-	res := s.channel.Public()
+	ch := s.effectiveChannel()
+	res := ch.Public()
 	res["ok"] = true
 	res["default_work_dir"] = s.workDir
-	res["presets"] = GetStages(s.channel)
+	res["presets"] = GetStages(ch)
 	res["traffic_light"] = TrafficLightRules
 	res["builtin_scenes"] = listBuiltinScenes()
 	res["builtin_outfits"] = listBuiltinOutfits()
 	res["library"] = s.libraryPayload()
 	res["replenish"] = s.replenishPayload()
 	res["has_api_key"] = hasKey
-	res["has_ark_key"] = s.channel.ID == config.SeedreamProvider && hasKey
+	res["has_ark_key"] = ch.ID == config.SeedreamProvider && hasKey
 	if idx, err := loadRefThumbIndex(); err == nil {
 		res["ref_thumbs"] = idx
 	}
@@ -656,6 +803,7 @@ func (s *StudioServer) handleTestSettings(w http.ResponseWriter, r *http.Request
 			}
 		}
 	}
+	modelID = config.NormalizeGenerationModel(modelID)
 
 	// Zero-cost connectivity probe: valid model/prompt/size with invalid response_format.
 	// Gateway checks Auth (401) -> Model/Endpoint access (404) -> Quota (402/429) -> response_format (400 InvalidParameter).
@@ -739,9 +887,10 @@ func (s *StudioServer) handleTestSettings(w http.ResponseWriter, r *http.Request
 
 // 6. GET /api/presets
 func (s *StudioServer) handlePresets(w http.ResponseWriter, r *http.Request) {
-	res := s.channel.Public()
+	ch := s.effectiveChannel()
+	res := ch.Public()
 	res["ok"] = true
-	res["presets"] = GetStarterPresets(s.channel, s.providerCfg)
+	res["presets"] = GetStarterPresets(ch, s.providerCfg)
 	res["builtin_scenes"] = listBuiltinScenes()
 	res["builtin_outfits"] = listBuiltinOutfits()
 	res["library"] = s.libraryPayload()
@@ -806,6 +955,20 @@ func (s *StudioServer) handlePostReplenish(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Cache-Control", "no-store")
 	var patch config.ReplenishConfigPatch
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			switch typeErr.Field {
+			case "max_daily_count":
+				writeError(w, http.StatusBadRequest, "「每天最多拍几张」必须是整数（1–50）。")
+				return
+			case "min_interval_minutes":
+				writeError(w, http.StatusBadRequest, "「至少间隔（分钟）」必须是整数（5–1440）。")
+				return
+			case "max_daily_cny":
+				writeError(w, http.StatusBadRequest, "「每天预算上限（¥）」必须是数字（0.1–100）。")
+				return
+			}
+		}
 		writeError(w, http.StatusBadRequest, "无效的 JSON 请求")
 		return
 	}
@@ -1129,6 +1292,28 @@ func (s *StudioServer) handleBuiltinOutfitFile(w http.ResponseWriter, r *http.Re
 	_, _ = w.Write(data)
 }
 
+// 17b. GET /api/studio/style-anchor/file
+func (s *StudioServer) handleStyleAnchorFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeError(w, http.StatusMethodNotAllowed, "仅支持 GET 或 HEAD 请求")
+		return
+	}
+	if len(tokilife.StyleAnchorPNG) == 0 {
+		writeError(w, http.StatusNotFound, "内置画风锚图不可用")
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Content-Length", strconv.Itoa(len(tokilife.StyleAnchorPNG)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(tokilife.StyleAnchorPNG)
+}
+
 // 18. POST /api/studio/refs/upload
 func (s *StudioServer) handleRefsUpload(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -1251,6 +1436,7 @@ type jobRequest struct {
 	ShotID                string           `json:"shot_id"`
 	ShotMode              string           `json:"shot_mode"`
 	SceneTag              string           `json:"scene_tag"`
+	TimeSlot              string           `json:"time_slot,omitempty"`
 	Prompt                string           `json:"prompt"`
 	RefImages             []string         `json:"ref_images"`
 	RefCount              int              `json:"ref_count"`
@@ -1733,6 +1919,10 @@ func (s *StudioServer) handleRebuildGallery(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	target := s.workPath(req.WorkDir)
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		writeError(w, http.StatusBadRequest, "输出目录不存在，请检查路径后再重建归档。")
+		return
+	}
 	s.submitMu.Lock()
 	defer s.submitMu.Unlock()
 	if s.busy[strings.ToLower(filepath.Clean(target))] {

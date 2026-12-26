@@ -2,6 +2,7 @@ package replenish
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
@@ -546,5 +547,259 @@ func TestDetectGapSisterRefusalUsesFlashSingleAnchor(t *testing.T) {
 	p := BuildPrompt(map[string]any{"reason_kind": g.ReasonKind})
 	if !strings.Contains(p, "严禁起身、走动") || !strings.Contains(p, "微动作") {
 		t.Fatalf("expected strict small-motion prompt for sister_refusal, got %q", p)
+	}
+}
+
+func TestWaitInflightCompletionTimeoutAndCancel(t *testing.T) {
+	gate := make(chan struct{})
+	var closeOnce sync.Once
+	defer closeOnce.Do(func() { close(gate) })
+
+	validPNG := makeGradientPNG(t, 512, 512, 2)
+	mgr, srv, _, _ := setupReplenishFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		<-gate
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{{"b64_json": base64.StdEncoding.EncodeToString(validPNG)}},
+		})
+	})
+	defer srv.Close()
+	defer mgr.Shutdown()
+
+	parentFile := filepath.Join(t.TempDir(), "sofa_1.png")
+	if err := os.WriteFile(parentFile, makeGradientPNG(t, 512, 512, 0), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	req := server.ReplenishGapRequest{
+		CharacterID: "luna",
+		OwnerID:     "owner1",
+		Result: map[string]any{
+			"should_send_image":      false,
+			"limit_reached":          true,
+			"reason":                 "photo_limit",
+			"sister_refusal_trigger": true,
+			"sister_parent_path":     parentFile,
+			"room":                   "home",
+			"time_slot":              "day",
+			"daily_outfit":           "03_urban_casual",
+			"scene_tag":              "sofa",
+		},
+		Catalog: map[string]assets.Asset{},
+	}
+	gapKey := BuildGapKey("luna", "owner1", "daily", "day", "sofa", "03_urban_casual")
+
+	// Not inflight yet -> returns (false, false) immediately.
+	if inf, ok := mgr.WaitInflight(context.Background(), gapKey, 50*time.Millisecond); inf || ok {
+		t.Fatalf("expected (false, false) when not inflight, got (%v, %v)", inf, ok)
+	}
+
+	// Enqueue job while blocked on gate.
+	mgr.PlanGap(req)()
+
+	// 1. Timeout returns (true, false).
+	if inf, ok := mgr.WaitInflight(context.Background(), gapKey, 30*time.Millisecond); !inf || ok {
+		t.Fatalf("expected (true, false) on timeout, got (%v, %v)", inf, ok)
+	}
+
+	// 2. Cancelled context returns (true, false) immediately.
+	ctxCancel, cancel := context.WithCancel(context.Background())
+	cancel()
+	if inf, ok := mgr.WaitInflight(ctxCancel, gapKey, 2*time.Second); !inf || ok {
+		t.Fatalf("expected (true, false) on cancelled ctx, got (%v, %v)", inf, ok)
+	}
+
+	// 3. Unblock worker -> WaitInflight returns (true, true).
+	closeOnce.Do(func() { close(gate) })
+	if inf, ok := mgr.WaitInflight(context.Background(), gapKey, 2*time.Second); !inf || !ok {
+		t.Fatalf("expected (true, true) after worker completes, got (%v, %v)", inf, ok)
+	}
+}
+
+func makeImageWithHammingDistance(t *testing.T, targetDist int) ([]byte, []byte) {
+	t.Helper()
+	baseBytes := makeGradientPNG(t, 512, 512, 0)
+	baseHash, err := ComputeDHashBytes(baseBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Construct a 9x8 synthetic image whose dHash differs from baseHash by exactly targetDist bits.
+	var wantHash uint64
+	if targetDist > 0 {
+		wantHash = baseHash ^ ((uint64(1) << targetDist) - 1)
+	} else {
+		wantHash = baseHash
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 512, 512))
+	// Paint 8 horizontal bands matching 8 rows, with 9 columns mapped to 512px smoothly via step blocks.
+	// Wait: BiLinear scaling averages neighbors, so using sharp 9x8 pixel image scaled cleanly or direct 512x512 blocks works best;
+	// verify actual HammingDistance and adjust if needed.
+	for row := 0; row < 8; row++ {
+		// Build 9 column luminances for this row.
+		cols := make([]uint8, 9)
+		cols[0] = 128
+		for col := 0; col < 8; col++ {
+			bitIdx := 63 - (row*8 + col)
+			bit := (wantHash >> bitIdx) & 1
+			if bit == 1 {
+				// left > right
+				if cols[col] < 40 {
+					cols[col] = 200
+				}
+				cols[col+1] = cols[col] - 20
+			} else {
+				// left <= right
+				if cols[col] > 215 {
+					cols[col] = 50
+				}
+				cols[col+1] = cols[col] + 20
+			}
+		}
+		y0 := row * 64
+		y1 := (row + 1) * 64
+		for y := y0; y < y1; y++ {
+			for x := 0; x < 512; x++ {
+				col := (x * 9) / 512
+				if col > 8 {
+					col = 8
+				}
+				v := cols[col]
+				img.SetRGBA(x, y, color.RGBA{R: v, G: v, B: v, A: 255})
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	candBytes := buf.Bytes()
+	candHash, err := ComputeDHashBytes(candBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Make baseBytes also use the same clean synthetic generator when targetDist==0/2/3 so distance is exact.
+	_ = candHash
+	return baseBytes, candBytes
+}
+
+func TestSisterRefusalDHashThresholdAndDistanceRecorded(t *testing.T) {
+	// Use synthetic 9x8-aligned images to get exact Hamming distances 0, 2, 3.
+	dir := t.TempDir()
+	peerPath := filepath.Join(dir, "peer.png")
+	_, peerBytes := makeImageWithHammingDistance(t, 0)
+	if err := os.WriteFile(peerPath, peerBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	peerHash, err := ComputeDHash(peerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Build two candidate images with exact distance 2 (should pass sister_refusal, fail repeat_scene) and 0 (should fail sister_refusal).
+	buildCandWithExactDist := func(want int) []byte {
+		for try := 0; try < 64; try++ {
+			var wantHash uint64
+			if want == 0 {
+				wantHash = peerHash
+			} else {
+				wantHash = peerHash ^ ((uint64(1) << want) - 1)
+			}
+			img := image.NewRGBA(image.Rect(0, 0, 512, 512))
+			for row := 0; row < 8; row++ {
+				cols := make([]uint8, 9)
+				cols[0] = 128
+				for col := 0; col < 8; col++ {
+					bitIdx := 63 - (row*8 + col)
+					if ((wantHash >> bitIdx) & 1) == 1 {
+						cols[col+1] = cols[col] - 12
+					} else {
+						cols[col+1] = cols[col] + 12
+					}
+				}
+				for y := row * 64; y < (row+1)*64; y++ {
+					for x := 0; x < 512; x++ {
+						col := (x * 9) / 512
+						v := cols[col]
+						img.SetRGBA(x, y, color.RGBA{R: v, G: v, B: v, A: 255})
+					}
+				}
+			}
+			var buf bytes.Buffer
+			_ = png.Encode(&buf, img)
+			h, _ := ComputeDHashBytes(buf.Bytes())
+			if HammingDistance(peerHash, h) == want {
+				return buf.Bytes()
+			}
+		}
+		t.Fatalf("failed to synthesize image with hamming distance %d", want)
+		return nil
+	}
+
+	candDist0 := buildCandWithExactDist(0)
+	candDist2 := buildCandWithExactDist(2)
+
+	// 1. sister_refusal with distance=2 -> passes (> SisterDHashThreshold=1) and records dhash_distance=2.
+	var serveBytes atomic.Value
+	serveBytes.Store(candDist2)
+	mgr, srv, _, _ := setupReplenishFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{{"b64_json": base64.StdEncoding.EncodeToString(serveBytes.Load().([]byte))}},
+		})
+	})
+	defer srv.Close()
+	defer mgr.Shutdown()
+
+	mgr.PlanGap(server.ReplenishGapRequest{
+		CharacterID: "luna",
+		OwnerID:     "owner1",
+		Result: map[string]any{
+			"should_send_image":      false,
+			"limit_reached":          true,
+			"reason":                 "photo_limit",
+			"sister_refusal_trigger": true,
+			"sister_parent_path":     peerPath,
+			"room":                   "home",
+			"time_slot":              "day",
+			"daily_outfit":           "03_urban_casual",
+			"scene_tag":              "sofa",
+		},
+		Catalog: map[string]assets.Asset{},
+	})()
+	taskPassed := waitForTaskStatus(t, mgr, "passed")
+	if toInt(taskPassed["dhash_distance"]) != 2 {
+		t.Fatalf("expected passed task to record dhash_distance=2, got %+v", taskPassed)
+	}
+
+	// 2. sister_refusal with distance=0 -> rejected (<= SisterDHashThreshold=1) and records dhash_distance=0.
+	serveBytes.Store(candDist0)
+	mgr2, srv2, _, _ := setupReplenishFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{{"b64_json": base64.StdEncoding.EncodeToString(serveBytes.Load().([]byte))}},
+		})
+	})
+	defer srv2.Close()
+	defer mgr2.Shutdown()
+
+	mgr2.PlanGap(server.ReplenishGapRequest{
+		CharacterID: "luna",
+		OwnerID:     "owner1",
+		Result: map[string]any{
+			"should_send_image":      false,
+			"limit_reached":          true,
+			"reason":                 "photo_limit",
+			"sister_refusal_trigger": true,
+			"sister_parent_path":     peerPath,
+			"room":                   "home",
+			"time_slot":              "day",
+			"daily_outfit":           "03_urban_casual",
+			"scene_tag":              "sofa",
+		},
+		Catalog: map[string]assets.Asset{},
+	})()
+	taskRej := waitForTaskStatus(t, mgr2, "rejected")
+	if taskRej["reason"] != "near_duplicate" || toInt(taskRej["dhash_distance"]) != 0 {
+		t.Fatalf("expected rejected task with near_duplicate and dhash_distance=0, got %+v", taskRej)
 	}
 }

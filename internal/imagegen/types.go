@@ -62,22 +62,25 @@ type GenerateResult struct {
 
 // CostEstimate reports estimated unit and batch pricing plus any tier warnings.
 type CostEstimate struct {
-	Provider        string   `json:"provider"`
-	Model           string   `json:"model"`
-	ModelFamily     string   `json:"model_family,omitempty"`
-	Count           int      `json:"count"`
-	RefCount        int      `json:"ref_count"`
-	Size            string   `json:"size"`
-	Pixels          int      `json:"pixels,omitempty"`
-	TierMultiplier  float64  `json:"tier_multiplier,omitempty"`
-	Transparent     bool     `json:"transparent"`
-	UnitPriceCNY    float64  `json:"unit_price_cny"`
-	UnitPriceUSD    float64  `json:"unit_price_usd"`
-	TotalCNY        float64  `json:"total_cny"`
-	TotalUSD        float64  `json:"total_usd"`
-	Currency        string   `json:"currency"`
-	ProxyMode       string   `json:"proxy_mode"`
-	Warnings        []string `json:"warnings"`
+	Provider       string   `json:"provider"`
+	Model          string   `json:"model"`
+	ModelFamily    string   `json:"model_family,omitempty"`
+	Count          int      `json:"count"`
+	RefCount       int      `json:"ref_count"`
+	Size           string   `json:"size"`
+	Pixels         int      `json:"pixels,omitempty"`
+	OutputTier     string   `json:"output_tier,omitempty"`
+	TierMultiplier float64  `json:"tier_multiplier,omitempty"`
+	Transparent    bool     `json:"transparent"`
+	UnitPriceCNY   float64  `json:"unit_price_cny"`
+	UnitPriceUnits int64    `json:"unit_price_units,omitempty"`
+	UnitPriceUSD   float64  `json:"unit_price_usd"`
+	TotalCNY       float64  `json:"total_cny"`
+	TotalUnits     int64    `json:"total_units,omitempty"`
+	TotalUSD       float64  `json:"total_usd"`
+	Currency       string   `json:"currency"`
+	ProxyMode      string   `json:"proxy_mode"`
+	Warnings       []string `json:"warnings"`
 }
 
 // ProviderConfig holds per-provider YAML/JSON settings.
@@ -111,12 +114,12 @@ func DefaultProvidersConfig() *ProvidersConfigFile {
 		Providers: map[string]ProviderConfig{
 			"volcengine_seedream": {
 				BaseURL:        "https://ark.cn-beijing.volces.com/api/v3/images/generations",
-				Model:          "doubao-seedream-5-0-flash-260915",
+				Model:          "doubao-seedream-5-5-261028",
 				APIKeyEnv:      "ARK_API_KEY",
 				ProxyMode:      "direct",
 				ResponseFormat: "b64_json",
 				Watermark:      &f,
-				UnitPriceCNY:   0.12,
+				UnitPriceCNY:   0.13,
 				Currency:       "CNY",
 				TimeoutSeconds: 180,
 				MaxRetries:     2,

@@ -21,7 +21,7 @@ function mount(config, deps) {
   async function ensure(service = 'core') {
     let data
     await routes.get('/api/tokilife/' + service + '/ensure').handler(
-      { method: 'POST' }, { end(body) { data = JSON.parse(body) } },
+      { method: 'POST', headers: {} }, { end(body) { data = JSON.parse(body) } }, { principal: { kind: 'owner' } },
     )
     return data
   }
@@ -90,6 +90,58 @@ test('401 never spawns a competing writer, and unmount cancels late startup', as
   assert.equal(launches, 0)
 })
 
+test('DSH launcher holds only host credentials and never reads or injects the management bearer', async t => {
+  const dir = fs.mkdtempSync(path.join(import.meta.dirname, 'runtime-manager-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const credentialsFile = path.join(dir, 'credentials.json')
+  const coreConfigPath = path.join(dir, 'core_service.local.json')
+  const managerFile = path.join(dir, 'v2_manager.local.json')
+  fs.writeFileSync(credentialsFile, JSON.stringify({ bearerToken: 'owner-bearer', mediaSigningKey: 'sign-key' }))
+  fs.writeFileSync(coreConfigPath, JSON.stringify({ characters: {}, owners: {} }))
+  fs.writeFileSync(managerFile, JSON.stringify({
+    manager_id: 'local-album-manager', space_id: 'local-space',
+    token_env: 'TEST_U1_MANAGER_FROM_FILE', token: 'manager-token-value',
+  }))
+
+  const launches = []
+  const plugin = mount({ ...fixture, tokilifePath: process.execPath, credentialsFile, coreConfigPath }, {
+    corePollIntervalMs: 5,
+    fetchImpl: async url => {
+      if (url.startsWith(fixture.coreBaseUrl) && launches.length === 0) throw new Error('offline')
+      return { ok: true, status: 200 }
+    },
+    spawnImpl(exe, args, opts) {
+      launches.push({ args: [...args], env: { ...opts.env } })
+      const child = new EventEmitter()
+      child.kill = () => {}
+      return child
+    },
+  })
+  const prevHostEnv = process.env.FEIYU_CORE_LOCAL_TOKEN
+  process.env.FEIYU_CORE_LOCAL_TOKEN = 'ambient-host-token'
+  let reply
+  try {
+    reply = await plugin.ensure()
+    assert.ok(reply.started)
+  } finally {
+    if (prevHostEnv === undefined) delete process.env.FEIYU_CORE_LOCAL_TOKEN
+    else process.env.FEIYU_CORE_LOCAL_TOKEN = prevHostEnv
+  }
+  plugin.cleanup()
+
+  assert.equal(launches.length, 1)
+  const coreLaunch = launches[0]
+  // Core child gets the DSH host credentials only. The management bearer is
+  // loaded by Core's own management auth assembly from its local credential
+  // file, never by the DSH launcher.
+  assert.equal(coreLaunch.env.FEIYU_CORE_LOCAL_TOKEN, 'owner-bearer')
+  assert.equal(coreLaunch.env.FEIYU_CORE_MEDIA_SIGNING_KEY, 'sign-key')
+  assert.equal('TEST_U1_MANAGER_FROM_FILE' in coreLaunch.env, false, 'launcher must not inject manager token env into Core')
+  assert.equal(Object.values(coreLaunch.env).includes('manager-token-value'), false)
+  assert.equal(coreLaunch.args.some(a => String(a).includes('manager-token-value')), false)
+  assert.equal(JSON.stringify(reply).includes('manager-token-value'), false)
+})
+
 test('asynchronous spawn failure is reported without exposing credentials or crashing DSH', async () => {
   const plugin = mount({ ...fixture, authToken: 'dummy-secret' }, {
     corePollIntervalMs: 5,
@@ -138,7 +190,7 @@ test('Go binary starts both endpoints and exits on pipe EOF, including after res
     let child
     const plugin = mount({
       tokilifePath: path.resolve(process.env.TOKILIFE_TEST_EXE), credentialsFile, studioUrl,
-      settingsPath: path.join(dir, 'settings.json'), workDir: dir,
+      settingsPath: path.join(dir, 'settings.json'), workDir: dir, autoBootstrapLocal: false,
     }, {
       spawnImpl(exe, args, opts) {
         assert.equal(args[0], 'serve')
@@ -159,6 +211,10 @@ test('Go binary starts both endpoints and exits on pipe EOF, including after res
         body: JSON.stringify({ character_id: 'active', mode: 'context', request_id: 'test-' + close, allow_media: false }),
       })
       assert.equal(evaluation.status, 200)
+      const contextBody = await evaluation.json()
+      assert.equal(contextBody.reason, 'life_simulation_removed')
+      assert.equal(contextBody.prompt_context, '')
+      assert.equal(contextBody.should_send_image, false)
       if (close === 'cleanup') await checkPaymentDialog(studioUrl, dir)
       const exited = once(child, 'exit')
       if (close === 'cleanup') plugin.cleanup()
@@ -257,13 +313,14 @@ async function checkPaymentDialog(origin, dir) {
       return fetch(origin + route, options)
     },
   }
-  vm.runInNewContext(source.replace('  init();', '  globalThis.confirmPaidJob = confirmPaidJob;'), ui)
+  ui.window = ui
+  vm.runInNewContext(source.replace('  await init();', '  globalThis.confirmPaidJob = confirmPaidJob;'), ui)
   const result = await ui.confirmPaidJob({
     mode: 'single', preset_id: recipe.id, size: recipe.size, transparent: recipe.transparent,
     model: recipe.model, shot_id: 'shot_11', prompt: recipe.prompt_template,
     ref_images: [ref, ref], use_builtin_style_anchor: true,
   })
   assert.equal(result, null)
-  assert.equal(elements.paymentAmount.textContent, '¥0.30')
+  assert.equal(elements.paymentAmount.textContent, '¥0.28')
   assert.match(lines[0].textContent, /shot_11[.]png/)
 }

@@ -18,11 +18,11 @@ import (
 
 // Both the confirmation dialog and the worker use this exact, ordered plan.
 type plannedShot struct {
-	ID, Output, Action, Model, Size, Prompt, Preset, Scene, ShotMode string
-	Transparent                                                      bool
-	Refs                                                             []string
-	Sources                                                          []string
-	Fingerprint, BatchID, Target, OriginalHash                       string
+	ID, Output, Action, Model, Size, Prompt, Preset, Scene, ShotMode, TimeSlot string
+	Transparent                                                                bool
+	Refs                                                                       []string
+	Sources                                                                    []string
+	Fingerprint, BatchID, Target, OriginalHash                                 string
 }
 
 func textField(row map[string]any, names ...string) string {
@@ -66,7 +66,8 @@ func (s *StudioServer) starter(q *jobRequest) error {
 		}
 		if p["use_builtin_style_anchor"] == true && (q.UseBuiltinStyleAnchor == nil || *q.UseBuiltinStyleAnchor) {
 			q.RefImages = append(q.RefImages, "builtin_style:anchor")
-			q.Prompt += "\n" + strings.ReplaceAll(note, "图2", fmt.Sprintf("图%d", n+1))
+			styleIdx := n + 1
+			q.Prompt += fmt.Sprintf("\n图%d只参考其线条、平涂和阴影；勿沿用图%d的五官、发色、发型、瞳色、服装或发饰。", styleIdx, styleIdx)
 		}
 		return nil
 	}
@@ -190,15 +191,17 @@ func (s *StudioServer) plan(q jobRequest) ([]plannedShot, map[string]any, error)
 		_, e := os.Lstat(filepath.Join(root, rel))
 		return ids[strings.ToLower(id)] != nil || used[strings.ToLower(rel)] > 0 || e == nil
 	}
+	ch := s.effectiveChannel()
 	var shots []plannedShot
 	var details []map[string]any
 	var warnings []string
 	seenID, seenPath := map[string]bool{}, map[string]bool{}
 	count, low, high := 0, 0, 0
+	var totalUnits int64
 	var cny, usd float64
 	var last imagegen.CostEstimate
 	for _, in := range inputs {
-		if err = s.channel.CheckRoute(in.Provider, in.Channel); err != nil {
+		if err = ch.CheckRoute(in.Provider, in.Channel); err != nil {
 			return nil, nil, err
 		}
 		if err = s.starter(&in); err != nil {
@@ -241,11 +244,19 @@ func (s *StudioServer) plan(q jobRequest) ([]plannedShot, map[string]any, error)
 			return nil, nil, fmt.Errorf("重复的镜头编号或输出文件：%s", id)
 		}
 		seenID[strings.ToLower(id)], seenPath[strings.ToLower(rel)] = true, true
-		spec, e := s.channel.Model(in.Model)
+		spec, e := ch.Model(in.Model)
 		if e != nil {
 			return nil, nil, e
 		}
-		shot := plannedShot{ID: id, Output: rel, Action: "generate", Model: spec.ID, Size: firstNonEmpty(in.Size, "1920x1080"), Transparent: in.Transparent, Prompt: strings.TrimSpace(in.Prompt), Preset: in.PresetID, Scene: firstNonEmpty(in.SceneTag, "default"), ShotMode: firstNonEmpty(in.ShotMode, "standard"), Sources: in.RefImages, Refs: []string{}}
+		shot := plannedShot{ID: id, Output: rel, Action: "generate", Model: spec.ID, Size: firstNonEmpty(in.Size, "1920x1080"), Transparent: in.Transparent, Prompt: strings.TrimSpace(in.Prompt), Preset: in.PresetID, Scene: firstNonEmpty(in.SceneTag, "default"), ShotMode: strings.TrimSpace(firstNonEmpty(in.ShotMode, "standard")), TimeSlot: strings.TrimSpace(in.TimeSlot), Sources: in.RefImages, Refs: []string{}}
+		switch shot.ShotMode {
+		case "standard", "fixed_plate", "same_room_reangle":
+		default:
+			return nil, nil, fmt.Errorf("不支持的构图模式（shot_mode）：%s，仅支持 standard、fixed_plate、same_room_reangle", shot.ShotMode)
+		}
+		if imagegen.ParseSizePixels(shot.Size) <= 0 {
+			return nil, nil, fmt.Errorf("无效的分辨率格式：%s（示例：1920x1080、1280x1920 或 1K/2K/4K）", shot.Size)
+		}
 		if shot.Prompt == "" && (q.Mode == "batch" || q.Mode == "rerun") {
 			return nil, nil, fmt.Errorf("镜头 %s 的提示词不能为空", id)
 		}
@@ -331,14 +342,15 @@ func (s *StudioServer) plan(q jobRequest) ([]plannedShot, map[string]any, error)
 		}
 		ids[strings.ToLower(shot.ID)] = map[string]any{}
 		used[strings.ToLower(shot.Output)]++
-		row := map[string]any{"shot_id": shot.ID, "action": shot.Action, "output_rel_path": shot.Output, "model": shot.Model, "ref_count": n, "total_cny": 0, "total_usd": 0}
+		row := map[string]any{"shot_id": shot.ID, "action": shot.Action, "output_rel_path": shot.Output, "model": shot.Model, "ref_count": n, "total_cny": 0, "total_units": int64(0), "total_usd": 0}
 		if shot.Action == "skip" {
 			row["reason"] = "已有相同参数的完整成品"
 		} else {
 			count++
+			totalUnits += price.TotalUnits
 			cny += price.TotalCNY
 			usd += price.TotalUSD
-			row["total_cny"], row["total_usd"] = price.TotalCNY, price.TotalUSD
+			row["total_cny"], row["total_units"], row["total_usd"] = price.TotalCNY, price.TotalUnits, price.TotalUSD
 			timing := spec.Timing(shot.Transparent)
 			low += timing["eta_min_sec"].(int)
 			high += timing["eta_max_sec"].(int)
@@ -348,14 +360,60 @@ func (s *StudioServer) plan(q jobRequest) ([]plannedShot, map[string]any, error)
 		shots = append(shots, shot)
 		details = append(details, row)
 	}
+	totalCNY := math.Round(cny*1e4) / 1e4
+	if totalUnits > 0 {
+		totalCNY = float64(totalUnits) / float64(imagegen.SeedreamUnitsPerCNY)
+	}
 	est := map[string]any{"ok": true, "mode": q.Mode, "count": count, "skipped": len(shots) - count, "breakdown": details,
-		"total_cny": math.Round(cny*1e4) / 1e4, "total_usd": math.Round(usd*1e4) / 1e4, "currency": last.Currency, "warnings": warnings,
-		"eta_min_sec": low, "eta_max_sec": high, "eta_text": fmt.Sprintf("预计 ~%d–%d 秒", low, high)}
+		"total_cny": totalCNY, "total_units": totalUnits, "total_usd": math.Round(usd*1e4) / 1e4, "currency": last.Currency, "warnings": warnings,
+		"eta_min_sec": low, "eta_max_sec": high, "eta_text": formatETAText(low, high)}
 	if len(shots) == 1 {
-		est["unit_price_cny"], est["unit_price_usd"] = last.UnitPriceCNY, last.UnitPriceUSD
+		est["unit_price_cny"], est["unit_price_units"], est["unit_price_usd"] = last.UnitPriceCNY, last.UnitPriceUnits, last.UnitPriceUSD
 	}
 	est["plan_id"] = stableDigest([]any{root, q.Mode, q.DryRun, shots, details})
 	return shots, est, nil
+}
+
+func formatETAText(low, high int) string {
+	if high < 60 {
+		return fmt.Sprintf("预计 ~%d–%d 秒", low, high)
+	}
+	fmtMin := func(sec int) string {
+		mins := (sec + 30) / 60
+		if mins < 1 {
+			mins = 1
+		}
+		if mins >= 60 {
+			h := mins / 60
+			m := mins % 60
+			if m == 0 {
+				return fmt.Sprintf("%d 小时", h)
+			}
+			return fmt.Sprintf("%d 小时 %d 分钟", h, m)
+		}
+		return fmt.Sprintf("%d", mins)
+	}
+	lowMin := (low + 30) / 60
+	highMin := (high + 30) / 60
+	if lowMin < 1 {
+		lowMin = 1
+	}
+	if highMin < lowMin {
+		highMin = lowMin
+	}
+	if highMin < 60 {
+		if lowMin == highMin {
+			return fmt.Sprintf("预计 ~%d 分钟", lowMin)
+		}
+		return fmt.Sprintf("预计 ~%d–%d 分钟", lowMin, highMin)
+	}
+	if lowMin == highMin {
+		return fmt.Sprintf("预计 ~%s", fmtMin(high))
+	}
+	if lowMin < 60 {
+		return fmt.Sprintf("预计 ~%d 分钟–%s", lowMin, fmtMin(high))
+	}
+	return fmt.Sprintf("预计 ~%s–%s", fmtMin(low), fmtMin(high))
 }
 
 func (shot plannedShot) destinationUnchanged(dest string) bool {
@@ -396,6 +454,9 @@ func (shot plannedShot) publish(root, tmp, dest string, ch StudioChannel) (map[s
 		"provider": ch.Provider, "channel": ch.ID, "ref_rel_paths": shot.Refs, "preset_id": shot.Preset,
 		"generation_fingerprint": shot.Fingerprint, "generation_sha256": val.SHA256,
 		"batch_shot_id": shot.BatchID, "batch_target_path": shot.Target,
+	}
+	if shot.TimeSlot != "" {
+		rec["time_slot"] = shot.TimeSlot
 	}
 	return rebuildArchiveGo(root, []map[string]any{rec}, false)
 }

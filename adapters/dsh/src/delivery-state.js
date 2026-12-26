@@ -2,7 +2,7 @@
  * Per-(sessionId, turn) idempotency and delivery lifecycle tracker.
  *
  * Guarantees:
- * - `evaluate` runs at most once per `(sessionId, turn)` (ignores `step > 1` and retries).
+ * - Explicit album tool flows are tracked once per turn (no automatic pre-read evaluation).
  * - `turn-stopping` appends at most once per `(sessionId, turn)`.
  * - Uncertain delivery confirmations NEVER trigger blind retries or duplicate appends.
  */

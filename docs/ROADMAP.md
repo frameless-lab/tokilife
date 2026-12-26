@@ -1,9 +1,9 @@
-# Feiyu Virtual Life 开发周期表（Roadmap）
+# TokiLife 开发周期表（Roadmap）
 
 > 关联设计规范：[FEIYU_LIFE_V1_SPEC.md](FEIYU_LIFE_V1_SPEC.md)  
-> 当前状态：**M1 已完成**，准备进入 **M2**
+> 本页保留 V1 初期计划与当时的进度。当前版本与安装方式见[项目状态](../PROJECT_STATUS.md)。
 
-> **核心进阶需求（2026-12-13 确认）**：[火山 API 异步补图](ASYNC_VISUAL_REPLENISHMENT.md)。保留原 V1.5 规划节点。下方 M1–M4 表记录最初排期，V1 的实际发布范围参见[发布说明](RELEASE_V1.0.0.md)。
+> **核心进阶需求（2026-12-13 确认）**：[火山 API 异步补图](ASYNC_VISUAL_REPLENISHMENT.md)。保留原 V1.5 规划节点。下方 M1–M4 表记录最初排期。
 
 ---
 
@@ -11,9 +11,9 @@
 
 | 阶段 | 名称 | 核心目标与交付物 | 验收标准 | 状态 |
 | --- | --- | --- | --- | --- |
-| **M1** | **立项建仓与基线摸底** | 1. 创建独立仓库 `feiyu-virtual-life/` 骨架与 `.gitignore`<br>2. 落盘 `FEIYU_LIFE_V1_SPEC.md`、`ROADMAP.md` 和内部交接记录<br>3. 只读摸底 `astrbot_plugin_comfyui_draw`、`feiyu_feishu_bridge/life_state.py` 及本地自拍/Blender 素材库 | 独立目录树、3 份核心文档及根目录索引就绪；摸底基线完整无误 | **已完成** |
-| **M2** | **样板间与实况 GIF 管线** | 1. 固化 `tools/video_to_gif.py`（FFmpeg 调色板两遍法批量压制 `480p–540p`、`12–15fps`、`2–3s` 循环、`< 3MB` 高清 GIF）<br>2. 固化 `tools/scan_assets.py`（扫描 `<room>/<time_slot>/<outfit>/` 生成/校验 `manifest.json`，并兼容现有 `album_manifest.json` 字段映射）<br>3. 基于现有 `home` 场景整理第 1 套完整样板间（`day` + `late_night` 光影 × 2–3 套穿搭，含高清实况 GIF）并在飞书实测播放效果 | 脚本可独立幂等运行；GIF 体积 `< 3MB` 且飞书端内高清自动循环播放无糊图 | 待启动 |
-| **M3** | **核心抽离与 AstrBot 1.0 上线** | 1. 将 `astrbot_plugin_feiyu_feishu_bridge\life_state.py` 中的现有状态逻辑抽离重构至 `feiyu-virtual-life/core/`<br>2. 升级加入：**每日穿搭锁 + 22:30 自动切居家服**、**发图硬冷却**、**先选图再将结构化标签注入 Prompt**<br>3. 飞书桥接插件重构为薄适配层（`adapters/astrbot/`）直接调用 `core/` | `core/` 零平台 SDK 依赖；飞书端全天时段光影、22:30 切装、冷却锁及图文一致性实测通过 | 待启动 |
+| **M1** | **立项建仓与基线摸底** | 1. 创建独立仓库 `tokilife/` 骨架与 `.gitignore`<br>2. 落盘 `FEIYU_LIFE_V1_SPEC.md`、`ROADMAP.md`<br>3. 只读摸底 `astrbot_plugin_comfyui_draw`、`feiyu_feishu_bridge/life_state.py` 及本地自拍/Blender 素材库 | 独立目录树、核心文档及根目录索引就绪；摸底基线完整无误 | **已完成** |
+| **M2** | **样板间与素材扫描** | 通过 Go 扫描器登记已有静图与 GIF，保留旧清单兼容性 | 校验素材路径与清单字段，播放效果由目标宿主验证 | 旧版规划 |
+| **M3** | **核心抽离与 AstrBot 1.0 上线** | 1. 将 `astrbot_plugin_feiyu_feishu_bridge\life_state.py` 中的现有状态逻辑抽离重构至 `tokilife/core/`<br>2. 升级加入：**每日穿搭锁 + 22:30 自动切居家服**、**发图硬冷却**、**先选图再将结构化标签注入 Prompt**<br>3. 飞书桥接插件重构为薄适配层（`adapters/astrbot/`）直接调用 `core/` | `core/` 零平台 SDK 依赖；飞书端全天时段光影、22:30 切装、冷却锁及图文一致性实测通过 | 待启动 |
 | **M4** | **多 API 兼容压测与 1.0 封箱发布** | 1. 切换纯文本模型（如 DeepSeek 官方纯文本 API）压测无 Vision / 无 Tool Calling 依赖的纯文本一等公民链路<br>2. 模拟关闭 Vision 与本地 `9880` TTS，验证全云端 API 兼容与优雅降级（纯文字 + 图/GIF）<br>3. 完善 `assets-sample/`、开源 `README.md` 及 GitHub Pages 单文件静态交互演示后推送 GitHub 并打 `v1.0.0` 标签 | 全云端纯文本链路及降级策略 100% 跑通；仓库无私有配置/大资产残留，成功打标 `v1.0.0` | 待启动 |
 
 ---

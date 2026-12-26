@@ -260,15 +260,15 @@ func TestStudioFullPipelineAndSharedCoreSync(t *testing.T) {
 		t.Fatalf("traversal /api/studio/file = %d, want 403", travResp.StatusCode)
 	}
 
-	// 6. Estimate + async Mock Job + poll until done
+	// 6. Estimate + async Mock Job + poll until done (legacy flash ID silently falls back to 5.5 flagship)
 	resp, estBody := doJSON(t, "POST", studioTS.URL+"/api/studio/estimate", map[string]any{
-		"mode": "single", "model": modelFlash, "size": "1920x1080", "prompt": "test shot",
+		"mode": "single", "model": legacyModelFlash, "size": "1920x1080", "prompt": "test shot",
 	}, nil)
 	if resp.StatusCode != 200 || estBody["ok"] != true {
 		t.Fatalf("estimate failed: %d %+v", resp.StatusCode, estBody)
 	}
 	resp, jobBody := doJSON(t, "POST", studioTS.URL+"/api/studio/jobs", map[string]any{
-		"mode": "single", "work_dir": workDir, "model": modelFlash, "size": "1920x1080",
+		"mode": "single", "work_dir": workDir, "model": legacyModelFlash, "size": "1920x1080",
 		"shot_id": "shot_01", "prompt": "test shot", "plan_id": estBody["plan_id"],
 	}, map[string]string{"Idempotency-Key": "idem-key-001"})
 	if resp.StatusCode != 200 || jobBody["ok"] != true {

@@ -29,7 +29,7 @@
       renderTheme();
     }
   });
-  document.addEventListener("DOMContentLoaded", () => {
+  function bindThemeButtons() {
     for (const button of document.querySelectorAll("[data-theme-choice]")) {
       button.addEventListener("click", () => {
         preference = validTheme(button.dataset.themeChoice);
@@ -42,5 +42,11 @@
       });
     }
     renderTheme();
-  }, {once: true});
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindThemeButtons, {once: true});
+  } else {
+    bindThemeButtons();
+  }
 })();

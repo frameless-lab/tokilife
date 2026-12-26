@@ -1,9 +1,19 @@
 # TokiLife 项目状态
 
-## V1.1.0
+## V1.2.0 · 已发布
 
-- Windows x64 安装包可从 [GitHub Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.1.0) 下载。npm 的发布进度可在 [npm 包页面](https://www.npmjs.com/package/dsh-tokilife) 查看。
-- Studio 内置 18 套穿搭与 24 张 2D 空镜的轻量预览。配置并测通生图 API 后，可在工坊下载高清参考包，也可导入本地 ZIP。
-- 首次启动且图库为空时，自动导入随包的 37 张静态生活照与试穿图。
+[Windows x64 安装包](https://github.com/frameless-lab/tokilife/releases/tag/v1.2.0) · [npm 包](https://www.npmjs.com/package/dsh-tokilife) · [发布说明](docs/RELEASE_V1.2.0.md)
 
-[V1.1.0 发布说明](docs/RELEASE_V1.1.0.md) · [安装与回滚](adapters/dsh/INSTALL_AND_ROLLBACK.md) · [路线图](docs/ROADMAP.md)
+当前版本提供多会话共享角色相册、照片与角色包无损导入导出、自定义封面、回收站、会话级独立去重和会话绑定。Windows x64 用户可通过 npm 安装 `dsh-tokilife@1.2.0`、下载 GitHub Release 安装包，或按[安装指南](adapters/dsh/INSTALL_AND_ROLLBACK.md)从源码构建。
+
+- 在 DSH 的「设置 → TokiLife」打开相册中心（`:7867`）。建立相册、导入照片后，在「聊天接入」授权并绑定已有会话。只用本地照片无需生图 Key。
+- 相册中心内嵌生图工坊，独立工坊使用 `:7865`。火山方舟默认四阶段流水线与聊天异步补图全面统一采用 **Seedream 5.5 旗舰（`doubao-seedream-5-5-261028`）**：01 正脸锚图（`1536×1536`，2 张参考图，约 ¥0.23）→ 02 全身透明立绘（`1280×1920`，2–3 张参考图，约 ¥0.23–¥0.28）→ 03 第一人称自拍（`1200×1600`，3:4 竖屏，约 ¥0.23）→ 04 第一人称随手拍（`1200×1600`，3:4 竖屏不露脸 POV，约 ¥0.23–¥0.28）；进阶用户仍可在「高级选项」中填写自定义模型 ID。费用按火山方舟公开刊例价结合参考图张数与输出像素分档动态估算，实际扣费以火山引擎费用中心账单为准。
+- 「系统设置」里的「测试接口」会真实计费一次，生成 1024×1024 测试图（Seedream 5.5 无参考图估算 ¥0.13），仅在内存校验。测试后须手动保存配置。聊天补图需另行授权。
+
+[四阶段尺寸与模型](README.md#相册中心与生图工坊) · [DSH 接入](adapters/dsh/README.md) · [素材使用范围](ASSETS_NOTICE)
+
+## V1.1.0 · 已发布
+
+[Windows x64 安装包](https://github.com/frameless-lab/tokilife/releases/tag/v1.1.0) · [npm 包](https://www.npmjs.com/package/dsh-tokilife) · [发布说明](docs/RELEASE_V1.1.0.md)
+
+此版本使用旧版图库。首次启动且图库为空时会初始化 37 张照片和试穿图。升级至 V1.2 时请先备份，再在相册中心预览并确认导入。

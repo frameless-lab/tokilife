@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // ImageType describes the expected image format name and HTTP MIME Content-Type.
@@ -140,10 +141,61 @@ func ResolveMedia(root, relative string) (string, bool) {
 	return abs, true
 }
 
-// WriteBytesAtomic writes data to a sibling temp file, fsyncs, and atomically renames to path.
+var atomicRenameRetryDelays = []time.Duration{
+	5 * time.Millisecond,
+	10 * time.Millisecond,
+	20 * time.Millisecond,
+	40 * time.Millisecond,
+	80 * time.Millisecond,
+	120 * time.Millisecond,
+	200 * time.Millisecond,
+}
+
+// RenameAtomicWithRetry replaces dst with src, retrying bounded transient
+// sharing/access conflicts on Windows while returning permanent errors immediately.
+func RenameAtomicWithRetry(src, dst string) error {
+	return renameWithRetry(src, dst, os.Rename, isTransientRenameError, atomicRenameRetryDelays)
+}
+
+func renameWithRetry(
+	src, dst string,
+	renameFn func(string, string) error,
+	isRetryable func(error) bool,
+	delays []time.Duration,
+) error {
+	var err error
+	for attempt := 0; ; attempt++ {
+		err = renameFn(src, dst)
+		if err == nil {
+			return nil
+		}
+		if isRetryable == nil || !isRetryable(err) || attempt >= len(delays) {
+			return err
+		}
+		if d := delays[attempt]; d > 0 {
+			time.Sleep(d)
+		}
+	}
+}
+
+// WriteBytesAtomic writes data to a sibling temp file, fsyncs, closes, and atomically renames to path.
 func WriteBytesAtomic(path string, data []byte) error {
+	return WriteFileAtomic(path, data, 0)
+}
+
+// WriteFileAtomic writes data to a sibling temp file, fsyncs, closes, and atomically renames to path.
+// When mode is non-zero, it applies the requested file mode best-effort before replacing the target.
+func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
+	return writeFileAtomicWithRename(path, data, mode, RenameAtomicWithRetry)
+}
+
+func writeFileAtomicWithRename(path string, data []byte, mode os.FileMode, renameFn func(string, string) error) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dirMode := os.FileMode(0o755)
+	if mode != 0 && mode&0o077 == 0 {
+		dirMode = 0o700
+	}
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
@@ -157,6 +209,9 @@ func WriteBytesAtomic(path string, data []byte) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
+	if mode != 0 {
+		_ = tmp.Chmod(mode)
+	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return err
@@ -168,7 +223,10 @@ func WriteBytesAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if mode != 0 {
+		_ = os.Chmod(tmpPath, mode)
+	}
+	if err := renameFn(tmpPath, path); err != nil {
 		return fmt.Errorf("atomic replace %s: %w", path, err)
 	}
 	cleanup = false

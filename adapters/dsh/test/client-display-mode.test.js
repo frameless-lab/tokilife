@@ -140,7 +140,7 @@ function isHidden(node) {
   return false
 }
 
-function loadClientModule(body, initialMode = 'immersive') {
+async function loadClientModule(body, initialMode = 'immersive') {
   const storage = new Map([['tokilife.chatDisplayMode', initialMode]])
   let loadedSpec = null
   const sandbox = {
@@ -164,6 +164,8 @@ function loadClientModule(body, initialMode = 'immersive') {
       addEventListener() {},
       removeEventListener() {},
     },
+    setInterval: () => 1, clearInterval() {},
+    fetch: async () => ({ ok: true, json: async () => ({ ok: true, sessionIds: ['bound'] }) }),
     setTimeout,
     clearTimeout,
     MutationObserver: class {
@@ -187,15 +189,20 @@ function loadClientModule(body, initialMode = 'immersive') {
   })
 
   let cleanup = null
+  let sessionId = 'bound'
+  let notify
+  const selection = { getSnapshot: () => ({sessionId}), subscribe(fn) { notify = fn } }
   mod.apply({
     effect(fn) {
       cleanup = fn()
     },
-    get() {
+    get(key) {
+      if (key === "uiWorkspace") return { selection }
       return null
     },
   })
-  return { storage, cleanup }
+  await new Promise(resolve => setImmediate(resolve))
+  return { storage, cleanup, switchTo(id) { sessionId = id; notify() } }
 }
 
 function buildDetailedDshChatDom() {
@@ -264,9 +271,9 @@ function buildDetailedDshChatDom() {
   }
 }
 
-test('client.js immersive mode hides detailed DSH trace blocks (已注入上下文 / 已重试模型请求 / 已完成分析 / 思考) while keeping prose and photos', () => {
+test('client.js immersive mode hides detailed DSH trace blocks (已注入上下文 / 已重试模型请求 / 已完成分析 / 思考) while keeping prose and photos', async () => {
   const dom = buildDetailedDshChatDom()
-  const { cleanup } = loadClientModule(dom.body, 'immersive')
+  const { cleanup } = await loadClientModule(dom.body, 'immersive')
   try {
     assert.equal(isHidden(dom.ctxOuterBlock), true, '已注入上下文 should be hidden in immersive mode')
     assert.equal(isHidden(dom.ctxInnerBlock), true, '上下文注入 · feiyu-virtual-life should be hidden in immersive mode')
@@ -282,9 +289,9 @@ test('client.js immersive mode hides detailed DSH trace blocks (已注入上下�
   }
 })
 
-test('client.js inner_voice mode hides technical blocks (已注入上下文 / 已重试模型请求) but preserves 已完成分析 & 思考', () => {
+test('client.js inner_voice mode hides technical blocks (已注入上下文 / 已重试模型请求) but preserves 已完成分析 & 思考', async () => {
   const dom = buildDetailedDshChatDom()
-  const { cleanup } = loadClientModule(dom.body, 'inner_voice')
+  const { cleanup } = await loadClientModule(dom.body, 'inner_voice')
   try {
     assert.equal(isHidden(dom.ctxOuterBlock), true, '已注入上下文 should be hidden in inner_voice mode')
     assert.equal(isHidden(dom.retryBlock), true, '已重试模型请求 should be hidden in inner_voice mode')
@@ -300,9 +307,9 @@ test('client.js inner_voice mode hides technical blocks (已注入上下文 / �
   }
 })
 
-test('client.js debug mode keeps all trace blocks visible and cleanup restores hidden nodes', () => {
+test('client.js debug mode keeps all trace blocks visible and cleanup restores hidden nodes', async () => {
   const dom = buildDetailedDshChatDom()
-  const { cleanup } = loadClientModule(dom.body, 'debug')
+  const { cleanup } = await loadClientModule(dom.body, 'debug')
   try {
     assert.equal(isHidden(dom.ctxOuterBlock), false)
     assert.equal(isHidden(dom.retryBlock), false)
@@ -315,7 +322,7 @@ test('client.js debug mode keeps all trace blocks visible and cleanup restores h
   }
 })
 
-test('client.js hides standalone non-button 思考 and multi-span 上下文注入 · feiyu-virtual-life blocks', () => {
+test('client.js hides standalone non-button 思考 and multi-span 上下文注入 · feiyu-virtual-life blocks', async () => {
   const body = el('body')
   const standaloneCtx = el('div', {}, '',
     el('div', {}, '', el('svg'), el('span', {}, '上下文注入'), el('span', {}, '·'), el('span', {}, 'feiyu-virtual-life')),
@@ -328,7 +335,7 @@ test('client.js hides standalone non-button 思考 and multi-span 上下文注�
   const prose = el('p', {}, '晚安呀🌙')
   body.append(el('div', {}, '', standaloneCtx, standaloneThinking, prose))
 
-  const { cleanup } = loadClientModule(body, 'immersive')
+  const { cleanup } = await loadClientModule(body, 'immersive')
   try {
     assert.equal(isHidden(standaloneCtx), true, 'standalone 上下文注入 block should be hidden')
     assert.equal(isHidden(standaloneThinking), true, 'standalone 思考 block should be hidden')
@@ -338,14 +345,14 @@ test('client.js hides standalone non-button 思考 and multi-span 上下文注�
   }
 })
 
-test('client.js does not hide adjacent assistant prose when a trace trigger is collapsed (aria-expanded=false)', () => {
+test('client.js does not hide adjacent assistant prose when a trace trigger is collapsed (aria-expanded=false)', async () => {
   const body = el('body')
   const collapsedBtn = el('button', { 'aria-expanded': 'false' }, '已完成分析')
   const proseDiv = el('div', {}, '晚安呀，早点睡～')
   const container = el('div', {}, '', collapsedBtn, proseDiv)
   body.append(container)
 
-  const { cleanup } = loadClientModule(body, 'immersive')
+  const { cleanup } = await loadClientModule(body, 'immersive')
   try {
     assert.equal(isHidden(collapsedBtn), true, 'collapsed trace trigger itself should be hidden')
     assert.equal(isHidden(proseDiv), false, 'adjacent assistant prose must NOT be hidden')
@@ -354,7 +361,7 @@ test('client.js does not hide adjacent assistant prose when a trace trigger is c
   }
 })
 
-test('client.js hides non-italic 图片无法预览 fallback captions in immersive mode while keeping prose and photos', () => {
+test('client.js hides non-italic 图片无法预览 fallback captions in immersive mode while keeping prose and photos', async () => {
   const body = el('body')
   const plainP = el('p', {}, '图片无法预览 · 白天全身镜试穿展示，深色开衫米白裙。')
   const spanWrap = el('p', {}, '', el('span', { className: 'italic' }, '图片无法预览 · 白天全身镜试穿展示，春日约会风。'))
@@ -362,7 +369,7 @@ test('client.js hides non-italic 图片无法预览 fallback captions in immersi
   const photo = el('img', { src: 'http://127.0.0.1:7866/v1/media/abc' })
   body.append(el('div', {}, '', prose, plainP, spanWrap, photo))
 
-  const { cleanup } = loadClientModule(body, 'immersive')
+  const { cleanup } = await loadClientModule(body, 'immersive')
   try {
     assert.equal(isHidden(plainP), true, 'plain <p> preview fallback should be hidden')
     assert.equal(isHidden(spanWrap), true, '<p><span> preview fallback should be hidden')
@@ -370,5 +377,19 @@ test('client.js hides non-italic 图片无法预览 fallback captions in immersi
     assert.equal(isHidden(photo), false, 'photo must stay visible')
   } finally {
     cleanup?.()
+  }
+})
+
+test('display modes restore ordinary sessions on selection changes', async () => {
+  for (const mode of ['immersive','inner_voice','debug']) {
+    const dom = buildDetailedDshChatDom()
+    const client = await loadClientModule(dom.body, mode)
+    client.switchTo('ordinary')
+    assert.equal(isHidden(dom.thinkingBlock), false)
+    assert.equal(isHidden(dom.ctxOuterBlock), false)
+    client.switchTo('bound')
+    assert.equal(isHidden(dom.thinkingBlock), mode === 'immersive')
+    client.cleanup()
+    assert.equal(isHidden(dom.thinkingBlock), false)
   }
 })

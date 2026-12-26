@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +27,8 @@ import (
 	"github.com/frameless-lab/tokilife/internal/config"
 	"github.com/frameless-lab/tokilife/internal/media"
 	"github.com/frameless-lab/tokilife/internal/state"
+	"github.com/frameless-lab/tokilife/internal/taxonomy"
+	v2storepkg "github.com/frameless-lab/tokilife/internal/v2store"
 )
 
 var (
@@ -43,17 +46,102 @@ type Options struct {
 
 // CoreServer implements all 12 Core HTTP API routes with zero external web frameworks.
 type CoreServer struct {
-	cfg        *config.ServiceConfig
-	auth       *config.OwnerAuth
-	signer     *media.MediaSigner
-	opaque     *media.OpaqueMediaStore
-	storage    *state.StateStorage
-	settings   *config.LocalSettingsStore
-	replenish  ReplenishService
-	logger     *slog.Logger
-	ready      atomic.Bool
-	writerLock *state.WriterLock
-	mux        *http.ServeMux
+	cfg               *config.ServiceConfig
+	auth              *config.OwnerAuth
+	signer            *media.MediaSigner
+	opaque            *media.OpaqueMediaStore
+	storage           *state.StateStorage
+	settings          *config.LocalSettingsStore
+	replenish         ReplenishService
+	logger            *slog.Logger
+	ready             atomic.Bool
+	writerLock        *state.WriterLock
+	mux               *http.ServeMux
+	v2                *V2Service
+	v1ClockMu         sync.RWMutex
+	v1NowFn           func() time.Time
+	v1PendingLeaseTTL time.Duration
+}
+
+const defaultV1PendingLeaseTTL = 5 * time.Minute
+
+func (s *CoreServer) v1Now() time.Time {
+	s.v1ClockMu.RLock()
+	fn := s.v1NowFn
+	s.v1ClockMu.RUnlock()
+	if fn != nil {
+		return fn().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *CoreServer) v1LeaseTTL() time.Duration {
+	s.v1ClockMu.RLock()
+	ttl := s.v1PendingLeaseTTL
+	s.v1ClockMu.RUnlock()
+	if ttl > 0 {
+		return ttl
+	}
+	return defaultV1PendingLeaseTTL
+}
+
+func parseV1Timestamp(raw any) (time.Time, bool) {
+	s, ok := raw.(string)
+	if !ok || strings.TrimSpace(s) == "" {
+		return time.Time{}, false
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC(), true
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC(), true
+	}
+	return time.Time{}, false
+}
+
+func v1DeliveryLeaseExpiry(d map[string]any, ttl time.Duration) (time.Time, bool) {
+	if exp, ok := parseV1Timestamp(d["lease_expires_at"]); ok {
+		return exp, true
+	}
+	if updated, ok := parseV1Timestamp(d["updated_at"]); ok {
+		return updated.Add(ttl), true
+	}
+	if sec := toFloat64Any(d["selected_at"]); sec > 0 {
+		secInt := int64(sec)
+		nsec := int64((sec - float64(secInt)) * 1e9)
+		return time.Unix(secInt, nsec).UTC().Add(ttl), true
+	}
+	return time.Time{}, false
+}
+
+// reconcileV1PendingDelivery expires a stale RESERVED or UNKNOWN pending lease
+// so a crashed/disconnected V1 host cannot permanently wedge a character's
+// media channel across turns or restarts.
+func reconcileV1PendingDelivery(tx *state.Transaction, now time.Time, ttl time.Duration) bool {
+	if tx == nil || tx.PendingDeliveryID == nil {
+		return false
+	}
+	pendingID := *tx.PendingDeliveryID
+	d, exists := tx.Deliveries[pendingID]
+	if !exists || d == nil {
+		tx.PendingDeliveryID = nil
+		return true
+	}
+	status, _ := d["status"].(string)
+	if status != "RESERVED" && status != "UNKNOWN" {
+		tx.PendingDeliveryID = nil
+		return true
+	}
+	expiresAt, ok := v1DeliveryLeaseExpiry(d, ttl)
+	if !ok || !now.Before(expiresAt) {
+		nowStr := now.UTC().Format(time.RFC3339Nano)
+		d["status"] = "EXPIRED"
+		d["updated_at"] = nowStr
+		d["expired_at"] = nowStr
+		tx.PendingDeliveryID = nil
+		return true
+	}
+	return false
 }
 
 // New constructs a CoreServer and wires all 12 HTTP routes.
@@ -61,6 +149,38 @@ func New(cfg *config.ServiceConfig, opts Options) (*CoreServer, error) {
 	auth, err := config.NewOwnerAuth(cfg.Owners)
 	if err != nil {
 		return nil, err
+	}
+	hostAuth, err := config.NewHostAuth(cfg.V2Hosts)
+	if err != nil {
+		return nil, err
+	}
+	managerAuth, err := config.NewManagerAuth(cfg.V2Managers)
+	if err != nil {
+		return nil, err
+	}
+	// V1 owner, explicit V2 manager and host credentials must be disjoint:
+	// one token must never carry two roles, and legacy owner credentials never
+	// upgrade to V2 managers implicitly.
+	for _, host := range cfg.V2Hosts {
+		hostToken := os.Getenv(host.TokenEnv)
+		if auth.HasToken(hostToken) {
+			return nil, fmt.Errorf("v2 host %s: token in %s duplicates an owner credential", host.HostID, host.TokenEnv)
+		}
+		if managerAuth.HasToken(hostToken) {
+			return nil, fmt.Errorf("v2 host %s: token in %s duplicates a v2 manager credential", host.HostID, host.TokenEnv)
+		}
+	}
+	for _, mgr := range cfg.V2Managers {
+		mgrToken, tokenErr := config.ResolveManagerToken(mgr)
+		if tokenErr != nil {
+			return nil, fmt.Errorf("v2 manager %s: %w", mgr.ManagerID, tokenErr)
+		}
+		if auth.HasToken(mgrToken) {
+			return nil, fmt.Errorf("v2 manager %s: token in %s duplicates an owner credential", mgr.ManagerID, mgr.TokenEnv)
+		}
+		if hostAuth.HasToken(mgrToken) {
+			return nil, fmt.Errorf("v2 manager %s: token in %s duplicates a host credential", mgr.ManagerID, mgr.TokenEnv)
+		}
 	}
 	signer, err := media.NewMediaSigner(os.Getenv(cfg.MediaSigningKeyEnv), cfg.MediaURLTTLSeconds)
 	if err != nil {
@@ -95,6 +215,13 @@ func New(cfg *config.ServiceConfig, opts Options) (*CoreServer, error) {
 		logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
 
+	// V1.2 slice 1: open the seven-table SQLite store. A failed migration is a
+	// startup failure (fail fast), never a silent v1-only degradation.
+	v2store, err := v2storepkg.Open(v2storepkg.DefaultDatabasePath(cfg.DataDir))
+	if err != nil {
+		return nil, err
+	}
+
 	s := &CoreServer{
 		cfg:       cfg,
 		auth:      auth,
@@ -106,6 +233,19 @@ func New(cfg *config.ServiceConfig, opts Options) (*CoreServer, error) {
 		logger:    logger,
 		mux:       http.NewServeMux(),
 	}
+	s.v2 = newV2Service(v2store, auth, managerAuth, hostAuth, &s.ready, cfg.DataDir)
+	s.v2.logger = logger
+	s.v2.setGenerationSettings(settingsStore)
+	genProfiles := cfg.V2Generation
+	if len(genProfiles) == 0 {
+		// Legacy core_service.local.json fallback: expose seedream_default so
+		// upgraded users can enable on-demand generation as soon as an API key
+		// is configured in .local_settings.json or ARK_API_KEY.
+		genProfiles = map[string]config.V2GenerationChannelSettings{
+			config.DefaultV2GenerationProfileID: config.DefaultV2GenerationChannelSettings(),
+		}
+	}
+	s.v2.setGenerationChannels(genProfiles)
 	s.registerRoutes()
 	return s, nil
 }
@@ -118,14 +258,24 @@ func (s *CoreServer) Start() error {
 	}
 	s.writerLock = wl
 	s.ready.Store(true)
+	if s.v2 != nil {
+		s.v2.startGenerationEngine()
+	}
 	return nil
 }
 
-// Stop marks the server not-ready, shuts down replenishment, and releases .writer.lock.
+// Stop marks the server not-ready, shuts down replenishment, stops the
+// generation engine, closes the V2 store, and releases .writer.lock.
 func (s *CoreServer) Stop() {
 	s.ready.Store(false)
 	if s.replenish != nil {
 		s.replenish.Shutdown()
+	}
+	if s.v2 != nil {
+		s.v2.stopGenerationEngine()
+	}
+	if s.v2 != nil && s.v2.store != nil {
+		_ = s.v2.store.Close()
 	}
 	if s.writerLock != nil {
 		_ = s.writerLock.Release()
@@ -189,6 +339,34 @@ func (s *CoreServer) registerRoutes() {
 	// 2 media delivery routes
 	s.mux.HandleFunc("GET /v1/characters/{character_id}/owners/{owner_id}/media/{item_id...}", s.handleSignedMedia)
 	s.mux.HandleFunc("GET /v1/media/{opaque_id}", s.handleOpaqueMedia)
+
+	// V1.2 slices 1–3: fourteen V2 routes (R01–R13 and R17).
+	// Slice 4 adds exactly three generation routes (R14–R16).
+	// Lifecycle adds the six admin-only routes R18–R23.
+	s.mux.HandleFunc("GET /v2/me", s.v2.handleGetMe)
+	s.mux.HandleFunc("POST /v2/characters", s.v2.handleCreateCharacter)
+	s.mux.HandleFunc("PUT /v2/characters/{character_id}/album", s.v2.handlePutAlbum)
+	s.mux.HandleFunc("GET /v2/characters/{character_id}/album", s.v2.handleGetAlbum)
+	s.mux.HandleFunc("POST /v2/me/binding-proofs", s.v2.handleCreateBindingProof)
+	s.mux.HandleFunc("PUT /v2/me/bindings/{binding_id}", s.v2.handlePutBinding)
+	s.mux.HandleFunc("POST /v2/albums/{album_id}/photo-versions", s.v2.handleImportPhotoVersion)
+	s.mux.HandleFunc("DELETE /v2/albums/{album_id}/photos/{version_id}", s.v2.handleRevokePhotoVersion)
+	s.mux.HandleFunc("POST /v2/albums/{album_id}/photos/search", s.v2.handleSearchPhotos)
+	s.mux.HandleFunc("GET /v2/albums/{album_id}/photos/{version_id}/media", s.v2.handleAdminPreviewMedia)
+	s.mux.HandleFunc("PATCH /v2/characters/{character_id}", s.v2.handlePatchCharacter)
+	s.mux.HandleFunc("DELETE /v2/characters/{character_id}", s.v2.handleDeleteCharacter)
+	s.mux.HandleFunc("GET /v2/recycle-bin", s.v2.handleRecycleBin)
+	s.mux.HandleFunc("POST /v2/recycle-bin/characters/{character_id}/restore", s.v2.handleRestoreCharacter)
+	s.mux.HandleFunc("POST /v2/recycle-bin/photos/{version_id}/restore", s.v2.handleRestorePhoto)
+	s.mux.HandleFunc("POST /v2/recycle-bin/purge", s.v2.handlePurge)
+	s.mux.HandleFunc("POST /v2/albums/{album_id}/deliveries", s.v2.handleCreateDelivery)
+	s.mux.HandleFunc("GET /v2/albums/{album_id}/deliveries", s.v2.handleListDeliveries)
+	s.mux.HandleFunc("GET /v2/albums/{album_id}/deliveries/{delivery_id}/media", s.v2.handleDeliveryMedia)
+	s.mux.HandleFunc("POST /v2/albums/{album_id}/deliveries/{delivery_id}/outcomes", s.v2.handleReportDeliveryOutcome)
+	// Slice 4: R14–R16 generation request, recovery lookup and admin decisions.
+	s.mux.HandleFunc("POST /v2/albums/{album_id}/generations", s.v2.handleRequestGeneration)
+	s.mux.HandleFunc("GET /v2/albums/{album_id}/generations", s.v2.handleGetGenerations)
+	s.mux.HandleFunc("POST /v2/albums/{album_id}/generations/{task_id}/decisions", s.v2.handleGenerationDecision)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -793,14 +971,6 @@ func (s *CoreServer) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 
-		if sticky, ok := tx.State["sticky_state"].(map[string]any); ok && sticky != nil {
-			itemID, _ := sticky["item_id"].(string)
-			mediaPath, _ := sticky["media_path"].(string)
-			if catItem, exists := catalog[itemID]; !exists || catItem.AbsPath != mediaPath {
-				tx.State["sticky_state"] = nil
-			}
-		}
-
 		intent := state.ParseLifeIntent(req.UserText)
 		reqMode := ""
 		if req.Mode != nil {
@@ -819,21 +989,39 @@ func (s *CoreServer) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 			occasion = *req.Occasion
 		}
 
-		contextOnly := reqMode == "context"
-		canSend := !contextOnly && allowMedia && tx.PendingDeliveryID == nil
+		reconcileV1PendingDelivery(tx, s.v1Now(), s.v1LeaseTTL())
 
-		var storeForEngine state.LifeStateStore = tx
-		var contextTx *state.Transaction
-		if contextOnly {
-			contextTx = &state.Transaction{State: deepCopyMap(tx.State)}
-			storeForEngine = contextTx
-		}
+		pendingBlocked := allowMedia && tx.PendingDeliveryID != nil
+		canSend := allowMedia && tx.PendingDeliveryID == nil
 
-		engine, err := s.buildEngine(characterID, baseCID, storeForEngine, catalog)
+		engine, err := s.buildEngine(characterID, baseCID, tx, catalog)
 		if err != nil {
 			httpErrCode = http.StatusServiceUnavailable
 			httpErrMsg = "Core state is unavailable"
 			return nil
+		}
+
+		const defaultWaitInflightTimeout = 6500 * time.Millisecond
+		var waitInflightFn func(mode, timeSlot, sceneTag, outfit string) (bool, bool)
+		var reloadAssetsFn func() []assets.Asset
+		if canSend && s.replenish != nil {
+			waitInflightFn = func(mode, timeSlot, sceneTag, outfit string) (bool, bool) {
+				gapKey := taxonomy.GapKey(characterID, ownerID, mode, timeSlot, sceneTag, outfit)
+				return s.replenish.WaitInflight(r.Context(), gapKey, defaultWaitInflightTimeout)
+			}
+			reloadAssetsFn = func() []assets.Asset {
+				reloaded, reloadErr := assets.LoadCatalog(s.cfg, characterID, ownerID, baseCID)
+				if reloadErr != nil {
+					return nil
+				}
+				catalog = reloaded
+				list := make([]assets.Asset, 0, len(reloaded))
+				for _, item := range reloaded {
+					list = append(list, item)
+				}
+				sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+				return list
+			}
 		}
 
 		result := engine.Evaluate(state.EvaluateOptions{
@@ -851,11 +1039,10 @@ func (s *CoreServer) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 			Occasion:                 occasion,
 			SoftGIF:                  preferGIF,
 			AllowSceneOutfitFallback: false,
+			PendingBlocked:           pendingBlocked,
+			WaitInflight:             waitInflightFn,
+			ReloadAssets:             reloadAssetsFn,
 		})
-
-		if contextOnly && contextTx != nil && shouldPersistContextState(tx.State, contextTx.State, result, float64(time.Now().UTC().UnixNano())/1e9) {
-			tx.State = contextTx.State
-		}
 
 		if canSend && s.replenish != nil {
 			postCommitHook = s.replenish.PlanGap(ReplenishGapRequest{
@@ -876,6 +1063,7 @@ func (s *CoreServer) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 		delete(result, "sister_parent_path")
 		delete(result, "sister_refusal_trigger")
 		delete(result, "bonus_sister")
+		delete(result, "waiting_inflight")
 
 		var blocking any = nil
 		if allowMedia && tx.PendingDeliveryID != nil {
@@ -892,32 +1080,28 @@ func (s *CoreServer) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 			catItem := catalog[itemID]
 			tx.PendingDeliveryID = &deliveryID
 
-			nowUTC := time.Now().UTC()
+			nowUTC := s.v1Now()
 			resMode, _ := result["mode"].(string)
 			if resMode == "" {
 				resMode = "daily"
 			}
 			selectedAt := float64(nowUTC.UnixNano()) / 1e9
-			if resMode != "try_on" {
-				if sticky, ok := tx.State["sticky_state"].(map[string]any); ok && sticky != nil {
-					selectedAt = toFloat64Any(sticky["rolled_at"])
-				}
-			}
 
 			tx.Deliveries[deliveryID] = map[string]any{
-				"delivery_id":  deliveryID,
-				"character_id": characterID,
-				"request_id":   req.RequestID,
-				"status":       "RESERVED",
-				"item_id":      itemID,
-				"media_path":   mediaPathStr,
-				"photo_origin": catItem.PhotoOrigin,
-				"scene_tag":    result["scene_tag"],
-				"mode":         resMode,
-				"outfit":       result["outfit_id"],
-				"resend":       result["resend"],
-				"selected_at":  selectedAt,
-				"updated_at":   nowUTC.Format(time.RFC3339Nano),
+				"delivery_id":      deliveryID,
+				"character_id":     characterID,
+				"request_id":       req.RequestID,
+				"status":           "RESERVED",
+				"item_id":          itemID,
+				"media_path":       mediaPathStr,
+				"photo_origin":     catItem.PhotoOrigin,
+				"scene_tag":        result["scene_tag"],
+				"mode":             resMode,
+				"outfit":           result["outfit_id"],
+				"resend":           result["resend"],
+				"selected_at":      selectedAt,
+				"updated_at":       nowUTC.Format(time.RFC3339Nano),
+				"lease_expires_at": nowUTC.Add(s.v1LeaseTTL()).Format(time.RFC3339Nano),
 			}
 			result["delivery_id"] = deliveryID
 			result["media_url"] = s.signer.URL(characterID, ownerID, itemID, deliveryID)
@@ -989,6 +1173,11 @@ func (s *CoreServer) handleDeliveryStatus(w http.ResponseWriter, r *http.Request
 	var out map[string]any
 	notFound := false
 	err := s.storage.WithTransaction(characterID, ownerID, func(tx *state.Transaction) error {
+		if reconcileV1PendingDelivery(tx, s.v1Now(), s.v1LeaseTTL()) {
+			if err := s.storage.Commit(characterID, ownerID, tx); err != nil {
+				return err
+			}
+		}
 		d, exists := tx.Deliveries[deliveryID]
 		if !exists {
 			notFound = true
@@ -1024,25 +1213,47 @@ func (s *CoreServer) handleUpdateDelivery(w http.ResponseWriter, r *http.Request
 	errCode := 0
 	errMsg := ""
 	err := s.storage.WithTransaction(characterID, ownerID, func(tx *state.Transaction) error {
+		nowUTC := s.v1Now()
+		leaseTTL := s.v1LeaseTTL()
+		expired := reconcileV1PendingDelivery(tx, nowUTC, leaseTTL)
+
 		d, exists := tx.Deliveries[deliveryID]
 		if !exists {
+			if expired {
+				if err := s.storage.Commit(characterID, ownerID, tx); err != nil {
+					return err
+				}
+			}
 			errCode = http.StatusNotFound
 			errMsg = "Delivery not found"
 			return nil
 		}
 		curStatus, _ := d["status"].(string)
 		if curStatus == destination {
+			if expired {
+				if err := s.storage.Commit(characterID, ownerID, tx); err != nil {
+					return err
+				}
+			}
 			out = deliveryOutput(d)
 			return nil
 		}
 		if curStatus != "RESERVED" && curStatus != "UNKNOWN" {
+			if expired {
+				if err := s.storage.Commit(characterID, ownerID, tx); err != nil {
+					return err
+				}
+			}
 			errCode = http.StatusConflict
 			errMsg = "Delivery already resolved with a different outcome"
 			return nil
 		}
-		nowUTC := time.Now().UTC()
 		if destination == "CONFIRMED" {
-			eng, err := s.buildEngine(characterID, baseCID, tx, nil)
+			confirmCatalog, catErr := assets.LoadCatalog(s.cfg, characterID, ownerID, baseCID)
+			if catErr != nil {
+				confirmCatalog = nil
+			}
+			eng, err := s.buildEngine(characterID, baseCID, tx, confirmCatalog)
 			if err != nil {
 				return state.ErrStoredState
 			}
@@ -1063,7 +1274,9 @@ func (s *CoreServer) handleUpdateDelivery(w http.ResponseWriter, r *http.Request
 		}
 		d["status"] = destination
 		d["updated_at"] = nowUTC.Format(time.RFC3339Nano)
-		if destination != "UNKNOWN" {
+		if destination == "UNKNOWN" {
+			d["lease_expires_at"] = nowUTC.Add(leaseTTL).Format(time.RFC3339Nano)
+		} else if tx.PendingDeliveryID != nil && *tx.PendingDeliveryID == deliveryID {
 			tx.PendingDeliveryID = nil
 		}
 		if err := s.storage.Commit(characterID, ownerID, tx); err != nil {
@@ -1170,6 +1383,11 @@ func (s *CoreServer) serveDeliveryMedia(w http.ResponseWriter, characterID, owne
 
 	deliveryValid := false
 	err = s.storage.WithTransaction(characterID, ownerID, func(tx *state.Transaction) error {
+		if reconcileV1PendingDelivery(tx, s.v1Now(), s.v1LeaseTTL()) {
+			if err := s.storage.Commit(characterID, ownerID, tx); err != nil {
+				return err
+			}
+		}
 		d, ok := tx.Deliveries[deliveryID]
 		if !ok {
 			return nil
@@ -1211,70 +1429,4 @@ func randomHex16() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
-}
-
-func deepCopyMap(src map[string]any) map[string]any {
-	if src == nil {
-		return map[string]any{}
-	}
-	dst := make(map[string]any, len(src))
-	for k, v := range src {
-		dst[k] = deepCopyAny(v)
-	}
-	return dst
-}
-
-func deepCopyAny(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		return deepCopyMap(x)
-	case []any:
-		cp := make([]any, len(x))
-		for i, item := range x {
-			cp[i] = deepCopyAny(item)
-		}
-		return cp
-	case []string:
-		cp := make([]string, len(x))
-		copy(cp, x)
-		return cp
-	default:
-		return v
-	}
-}
-
-// shouldPersistContextState returns true when mode="context" rolled a valid new sticky_state
-// because the previous sticky_state was missing, expired, or invalidated by a date/slot/outfit change.
-// When an active sticky_state is still valid, context calls remain strictly read-only.
-func shouldPersistContextState(prevState, nextState, result map[string]any, nowTS float64) bool {
-	if ok, _ := result["ok"].(bool); !ok {
-		return false
-	}
-	nextSticky, _ := nextState["sticky_state"].(map[string]any)
-	if nextSticky == nil {
-		return false
-	}
-	prevSticky, _ := prevState["sticky_state"].(map[string]any)
-	if prevSticky == nil {
-		return true
-	}
-	if toFloat64Any(prevSticky["locked_until"]) <= nowTS {
-		return true
-	}
-	prevDate, _ := prevState["date"].(string)
-	nextDate, _ := nextState["date"].(string)
-	if prevDate != nextDate {
-		return true
-	}
-	prevSlot, _ := prevSticky["time_slot"].(string)
-	nextSlot, _ := nextSticky["time_slot"].(string)
-	if prevSlot != nextSlot {
-		return true
-	}
-	prevOutfit, _ := prevSticky["outfit"].(string)
-	curOutfit, _ := prevState["daily_outfit"].(string)
-	if curOutfit != "" && prevOutfit != curOutfit {
-		return true
-	}
-	return false
 }

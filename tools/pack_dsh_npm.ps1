@@ -76,8 +76,16 @@ try {
         directory = 'adapters/dsh'
     }
     [IO.File]::WriteAllText($manifest, ($package | ConvertTo-Json -Depth 30) + "`n", $utf8)
+    & node -e "const fs=require('fs'),p=process.argv[1];const d=JSON.parse(fs.readFileSync(p,'utf8'));fs.writeFileSync(p,JSON.stringify(d,null,2)+'\n','utf8');" $manifest
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to normalize package.json with node' }
+    $manifestText = [IO.File]::ReadAllText($manifest, $utf8)
+    if (-not $manifestText.Contains('">=22"') -or $manifestText.Contains('\u003e') -or $manifestText.Contains('\u003c')) {
+        throw 'package.json validation failed: expected ">=22" without \u003e/\u003c escaping'
+    }
 
-    foreach ($file in @('client.js', 'cordis.patch.yml', 'config.example.yaml', 'README.md')) {
+    $readme = [IO.File]::ReadAllText((Join-Path $stage 'README.md'))
+    if (-not $readme.Contains($packageName) -or $readme.Contains($localName)) { throw 'Expected public bundle name in README.md' }
+    foreach ($file in @('client.js', 'cordis.patch.yml', 'config.example.yaml')) {
         $target = Join-Path $stage $file
         $text = [IO.File]::ReadAllText($target)
         if (-not $text.Contains($localName)) { throw "Expected bundle name missing in $file" }
@@ -89,7 +97,8 @@ try {
     $env:CGO_ENABLED = '0'
     Push-Location -LiteralPath $repoRoot
     try {
-        go build -trimpath -buildvcs=false -ldflags="-s -w" -o (Join-Path $stage 'bin/tokilife.exe') ./cmd/tokilife
+        $ldflags = "-s -w -X main.version=$Version"
+        go build -trimpath -buildvcs=false -ldflags="$ldflags" -o (Join-Path $stage 'bin/tokilife.exe') ./cmd/tokilife
         if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
     } finally {
         Pop-Location

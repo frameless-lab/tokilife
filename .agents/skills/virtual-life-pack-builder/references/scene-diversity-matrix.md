@@ -31,7 +31,7 @@
 
 ## 场景词表红线
 
-`internal/taxonomy/taxonomy.go` 与 `core/scene_taxonomy.py` 的 canonical 只有 `balcony` / `kitchen` / `sofa` / `bed` / `desk` / `mirror` / `gaming` / `chores` / `default`。**新造的 `scene_tag`（如 `entry`）不在词表里，选图时不会命中**：`normalize` 原样返回，fallback 链按默认处理，只有 `scene_hint` 精确等于该词才可能选中。要加新空间，先补 taxonomy 与 fallback 链；不补就先把图登记为 `balcony`（别名表里 `出门` 已映射到 `balcony`）。
+`internal/taxonomy/taxonomy.go` 的 canonical 只有 `balcony` / `kitchen` / `sofa` / `bed` / `desk` / `mirror` / `gaming` / `chores` / `default`。**新造的 `scene_tag`（如 `entry`）不在词表里，选图时不会命中**：`normalize` 原样返回，fallback 链按默认处理，只有 `scene_hint` 精确等于该词才可能选中。要加新空间，先补 taxonomy 与 fallback 链；不补就先把图登记为 `balcony`（别名表里 `出门` 已映射到 `balcony`）。
 
 ## 出图归属与可追溯（V1.1）
 

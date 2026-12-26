@@ -47,21 +47,142 @@ func TestLoadProviderYAMLAndSeedreamPricing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	est, err := p55.EstimateCost(1, "1920x1080", false, 2)
-	if err != nil || est.UnitPriceCNY != 0.23 {
-		t.Fatalf("Seedream 5.5 standard estimate = %+v err=%v", est, err)
+	// 1200x1600 (1,920,000 px <= 2,610,000): 0/1/2/3 refs => ¥0.13 / ¥0.18 / ¥0.23 / ¥0.28
+	want1K := []struct {
+		refs  int
+		cny   float64
+		units int64
+	}{
+		{0, 0.13, 1300},
+		{1, 0.18, 1800},
+		{2, 0.23, 2300},
+		{3, 0.28, 2800},
 	}
-	estT, err := p55.EstimateCost(1, "1920x1080", true, 2)
-	if err != nil || estT.UnitPriceCNY != 0.30 {
+	for _, tc := range want1K {
+		est, err := p55.EstimateCost(1, "1200x1600", false, tc.refs)
+		if err != nil || est.UnitPriceCNY != tc.cny || est.UnitPriceUnits != tc.units {
+			t.Fatalf("1200x1600 refs=%d got %+v err=%v, want cny=%.2f units=%d", tc.refs, est, err, tc.cny, tc.units)
+		}
+	}
+	// Transparent 1280x1920 (2,457,600 px <= 2,610,000) with 2 refs => ¥0.23 (2300 units)
+	estT, err := p55.EstimateCost(1, "1280x1920", true, 2)
+	if err != nil || estT.UnitPriceCNY != 0.23 || estT.UnitPriceUnits != 2300 {
 		t.Fatalf("Seedream 5.5 transparent estimate = %+v err=%v", estT, err)
 	}
+	// 2K tier: 2048x2048 (4,194,304 px) with 1/2 refs => ¥0.28 / ¥0.33
+	if est2K1, err := p55.EstimateCost(1, "2048x2048", false, 1); err != nil || est2K1.UnitPriceCNY != 0.28 || est2K1.UnitPriceUnits != 2800 {
+		t.Fatalf("2048x2048 refs=1 got %+v err=%v", est2K1, err)
+	}
+	if est2K2, err := p55.EstimateCost(1, "2048x2048", false, 2); err != nil || est2K2.UnitPriceCNY != 0.33 || est2K2.UnitPriceUnits != 3300 {
+		t.Fatalf("2048x2048 refs=2 got %+v err=%v", est2K2, err)
+	}
+	// UHD tier (> 4,630,000 px): 3840x2160 (8,294,400 px) with 2 refs => ¥0.52 + ¥0.10 = ¥0.62
+	if estUHD, err := p55.EstimateCost(1, "3840x2160", false, 2); err != nil || estUHD.UnitPriceCNY != 0.62 || estUHD.UnitPriceUnits != 6200 {
+		t.Fatalf("3840x2160 refs=2 got %+v err=%v", estUHD, err)
+	}
+	// Above 8,300,000 px: 4096x4096 falls back to top tier ¥0.52 + input refs with warning
+	if estCap, err := p55.EstimateCost(1, "4096x4096", false, 1); err != nil || estCap.UnitPriceCNY != 0.57 || estCap.UnitPriceUnits != 5700 || len(estCap.Warnings) == 0 {
+		t.Fatalf("4096x4096 refs=1 got %+v err=%v", estCap, err)
+	}
+	// 0 generated images => 0 cost
+	if zero := EstimateSeedream55Units(3, 0, 1200*1600); zero.TotalUnits != 0 || zero.TotalCNY != 0 {
+		t.Fatalf("0 generated must cost 0, got %+v", zero)
+	}
 
+	// Retired Flash model silently falls back to Seedream 5.5 flagship.
 	pFlash, err := CreateProvider("volcengine_seedream", cfg, "doubao-seedream-5-0-flash-260915")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pFlash.EstimateCost(1, "1920x1080", true, 2); err == nil {
-		t.Fatalf("expected flash transparent=true to fail validation")
+	if pFlash.Model() != Seedream55DefaultModel {
+		t.Fatalf("retired flash model = %q, want fallback %q", pFlash.Model(), Seedream55DefaultModel)
+	}
+	// Custom non-Flash model ID is preserved with billing disclaimer warning.
+	pCustom, err := CreateProvider("volcengine_seedream", cfg, "ep-custom-20261226")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pCustom.Model() != "ep-custom-20261226" {
+		t.Fatalf("custom model = %q, want ep-custom-20261226", pCustom.Model())
+	}
+	if estC, err := pCustom.EstimateCost(1, "1200x1600", false, 1); err != nil || estC.UnitPriceUnits != 1800 || len(estC.Warnings) == 0 {
+		t.Fatalf("custom model estimate = %+v err=%v", estC, err)
+	}
+}
+
+func TestSeedreamUsageParsingAndFallback(t *testing.T) {
+	// 1. Response with explicit usage.input_images=2, usage.generated_images=1 and actual 2048x2048 PNG => ¥0.33 (3300 units)
+	img2K := makeSolidPNG(t, 2048, 2048, color.RGBA{R: 120, G: 160, B: 200, A: 255})
+	b642K := base64.StdEncoding.EncodeToString(img2K)
+	img1K := makeSolidPNG(t, 64, 64, color.RGBA{R: 90, G: 130, B: 170, A: 255})
+	b641K := base64.StdEncoding.EncodeToString(img1K)
+
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if mode.Load() == 0 {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]string{{"b64_json": b642K}},
+				"usage": map[string]any{
+					"input_images":     2,
+					"generated_images": 1,
+				},
+			})
+			return
+		}
+		// Missing usage field: must fall back to request ref count + actual pixels
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]string{{"b64_json": b641K}},
+		})
+	}))
+	defer srv.Close()
+
+	cfg := DefaultProvidersConfig()
+	pc := cfg.Providers["volcengine_seedream"]
+	pc.BaseURL = srv.URL
+	pc.APIKey = "mock-usage-key"
+	pc.MaxRetries = 0
+	cfg.Providers["volcengine_seedream"] = pc
+
+	prov, err := CreateProvider("volcengine_seedream", cfg, Seedream55DefaultModel, WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	ref1 := filepath.Join(dir, "ref1.png")
+	if err := os.WriteFile(ref1, img1K, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case A: usage present (overrides ref count=1 with usage.input_images=2) + actual 2048x2048 pixels => ¥0.33
+	mode.Store(0)
+	resA, err := prov.Generate(context.Background(), GenerateRequest{
+		Prompt:     "usage present",
+		RefImages:  []string{ref1},
+		OutputPath: filepath.Join(dir, "out_a.png"),
+		Size:       "1200x1600",
+	})
+	if err != nil || !resA.OK {
+		t.Fatalf("Generate A failed: %v %+v", err, resA)
+	}
+	if resA.EstimatedCostCNY != 0.33 || resA.Metadata["estimated_units"] != int64(3300) || resA.Metadata["usage_source"] != "response" {
+		t.Fatalf("Generate A pricing mismatch: cost=%.4f meta=%+v", resA.EstimatedCostCNY, resA.Metadata)
+	}
+
+	// Case B: usage absent => falls back to len(RefImages)=1 + 64x64 (<= 2.61M) => ¥0.18 (1800 units)
+	mode.Store(1)
+	resB, err := prov.Generate(context.Background(), GenerateRequest{
+		Prompt:     "usage absent",
+		RefImages:  []string{ref1},
+		OutputPath: filepath.Join(dir, "out_b.png"),
+		Size:       "1200x1600",
+	})
+	if err != nil || !resB.OK {
+		t.Fatalf("Generate B failed: %v %+v", err, resB)
+	}
+	if resB.EstimatedCostCNY != 0.18 || resB.Metadata["estimated_units"] != int64(1800) || resB.Metadata["usage_source"] != "fallback" {
+		t.Fatalf("Generate B fallback pricing mismatch: cost=%.4f meta=%+v", resB.EstimatedCostCNY, resB.Metadata)
 	}
 }
 

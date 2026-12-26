@@ -403,64 +403,34 @@ func TestAll12RoutesContract(t *testing.T) {
 	}
 }
 
-func TestContextPersistsExpiredStickyState(t *testing.T) {
-	_, ts, _ := setupTestServer(t)
+func TestContextModeIsSideEffectFreeNoOp(t *testing.T) {
+	srv, ts, _ := setupTestServer(t)
 	tok := "tok-trusted-001"
 
-	// 1st context call with empty sticky_state -> rolls new state and persists it (no media sent)
-	resp, first := doJSON(t, "POST", ts.URL+"/v1/life/evaluate", tok, map[string]any{
-		"character_id": "dafeyu",
-		"request_id":   "ctx-1",
-		"user_text":    "今天好累啊",
-		"mode":         "context",
-		"allow_media":  false,
-	})
-	if resp.StatusCode != 200 || first["ok"] != true || first["should_send_image"] != false || first["is_sticky"] != false {
-		t.Fatalf("first context = %d %+v", resp.StatusCode, first)
+	// FIX-01B BUG-02 replacement: context preview is a recognizable no-op and must not
+	// roll, persist, or inject any life state (sticky_state/daily_outfit/event/slot).
+	for i, text := range []string{"今天好累啊", "晚饭想吃啥", "换个地方逛逛吧", "继续聊聊"} {
+		resp, body := doJSON(t, "POST", ts.URL+"/v1/life/evaluate", tok, map[string]any{
+			"character_id": "dafeyu",
+			"request_id":   "ctx-noop-" + string(rune('1'+i)),
+			"user_text":    text,
+			"mode":         "context",
+			"allow_media":  false,
+		})
+		if resp.StatusCode != 200 || body["ok"] != true || body["reason"] != "life_simulation_removed" {
+			t.Fatalf("context call %d = %d %+v", i, resp.StatusCode, body)
+		}
+		if body["should_send_image"] != false || body["is_sticky"] != false || body["changes_daily_outfit"] != false {
+			t.Fatalf("context call %d must be a no-op: %+v", i, body)
+		}
+		if body["item_id"] != "" || body["media_path"] != nil || body["delivery_id"] != nil {
+			t.Fatalf("context call %d must not select/reserve media: %+v", i, body)
+		}
+		if body["prompt_context"] != "" || body["daily_outfit"] != "" || body["active_event"] != nil || body["room"] != "" || body["time_slot"] != "" {
+			t.Fatalf("context call %d must not inject or echo life facts: %+v", i, body)
+		}
 	}
-	if first["delivery_id"] != nil {
-		t.Fatalf("context must not reserve delivery: %+v", first)
-	}
-	firstItemID, _ := first["item_id"].(string)
-	if firstItemID == "" {
-		t.Fatalf("expected non-empty item_id on first context: %+v", first)
-	}
-
-	// 2nd context call -> reuses the persisted sticky_state instead of re-rolling
-	resp, second := doJSON(t, "POST", ts.URL+"/v1/life/evaluate", tok, map[string]any{
-		"character_id": "dafeyu",
-		"request_id":   "ctx-2",
-		"user_text":    "晚饭想吃啥",
-		"mode":         "context",
-		"allow_media":  false,
-	})
-	if resp.StatusCode != 200 || second["ok"] != true || second["should_send_image"] != false || second["is_sticky"] != true {
-		t.Fatalf("second context should reuse sticky_state, got %d %+v", resp.StatusCode, second)
-	}
-	if second["item_id"] != firstItemID {
-		t.Fatalf("second context item_id = %v, want %s", second["item_id"], firstItemID)
-	}
-
-	// 3rd context call with active sticky_state and change-place wording -> remains read-only on disk
-	resp, third := doJSON(t, "POST", ts.URL+"/v1/life/evaluate", tok, map[string]any{
-		"character_id": "dafeyu",
-		"request_id":   "ctx-3",
-		"user_text":    "换个地方逛逛吧",
-		"mode":         "context",
-		"allow_media":  false,
-	})
-	if resp.StatusCode != 200 || third["ok"] != true {
-		t.Fatalf("third context = %d %+v", resp.StatusCode, third)
-	}
-	// Verify disk sticky_state was not overwritten by ctx-3
-	resp, fourth := doJSON(t, "POST", ts.URL+"/v1/life/evaluate", tok, map[string]any{
-		"character_id": "dafeyu",
-		"request_id":   "ctx-4",
-		"user_text":    "继续聊聊",
-		"mode":         "context",
-		"allow_media":  false,
-	})
-	if resp.StatusCode != 200 || fourth["is_sticky"] != true || fourth["item_id"] != firstItemID {
-		t.Fatalf("active sticky_state should remain intact after ctx-3, got %d %+v", resp.StatusCode, fourth)
+	if st := fix01bServerReadState(t, srv); len(st) != 0 {
+		t.Fatalf("context calls must not create life state: %+v", st)
 	}
 }

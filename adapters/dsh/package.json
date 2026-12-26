@@ -1,8 +1,8 @@
 {
   "name": "@local/dsh-feiyu-virtual-life",
-  "version": "0.2.0-poc.1",
+  "version": "0.3.0",
   "private": true,
-  "description": "TokiLife 虚拟生活：把本机 Core 的实时生活状态与生活照接进 DSH 会话（Host 级插件行 + 独立 Preset）。",
+  "description": "TokiLife 相册接入：在「打开相册中心 → 聊天接入」把已有会话绑定到已授权角色相册，并在该会话的 Agent 上下文按需挂载相册查询、分享与补拍工具。",
   "type": "module",
   "main": "index.js",
   "exports": {

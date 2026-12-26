@@ -11,16 +11,43 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	_ "time/tzdata"
 
 	"github.com/frameless-lab/tokilife/internal/assets"
 	"github.com/frameless-lab/tokilife/internal/config"
+	"github.com/frameless-lab/tokilife/internal/legacyalbum"
+	"github.com/frameless-lab/tokilife/internal/manage"
 	"github.com/frameless-lab/tokilife/internal/replenish"
 	"github.com/frameless-lab/tokilife/internal/server"
 	"github.com/frameless-lab/tokilife/internal/studio"
 )
+
+var (
+	version   = "dev"
+	commit    = "none"
+	buildTime = ""
+)
+
+func formatVersionLine() string {
+	v := strings.TrimSpace(version)
+	if v == "" {
+		v = "dev"
+	}
+	var meta []string
+	if c := strings.TrimSpace(commit); c != "" && c != "none" {
+		meta = append(meta, "commit="+c)
+	}
+	if bt := strings.TrimSpace(buildTime); bt != "" {
+		meta = append(meta, "built="+bt)
+	}
+	if len(meta) > 0 {
+		return fmt.Sprintf("tokilife %s (%s)", v, strings.Join(meta, ", "))
+	}
+	return fmt.Sprintf("tokilife %s", v)
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -39,6 +66,17 @@ func main() {
 		os.Exit(runServe(args))
 	case "scan":
 		os.Exit(runScan(args))
+	case "legacy-album":
+		os.Exit(legacyalbum.Run(context.Background(), args, os.Stdout, os.Stderr))
+	case "manage":
+		os.Exit(runManage(args))
+	case "manage-init":
+		os.Exit(runManageInit(args))
+	case "bootstrap-local":
+		os.Exit(runBootstrapLocal(args))
+	case "version", "--version", "-v":
+		fmt.Fprintln(os.Stdout, formatVersionLine())
+		os.Exit(0)
 	case "-h", "--help", "help":
 		printUsage()
 		os.Exit(0)
@@ -50,13 +88,19 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, `TokiLife CLI (Go Single-Binary Core + Studio)
+	fmt.Fprint(os.Stderr, `TokiLife CLI (Go Single-Binary Core + Studio)
 
 Usage:
   tokilife core   --config <path> [--host 127.0.0.1] [--port 7866] [--settings <path>] [--scan <char>] [--scan-generated <char>]
   tokilife studio [--host 127.0.0.1] [--port 7865] [--work-dir <dir>] [--settings <path>] [--static-dir <dir>]
   tokilife serve  --config <path> [--host 127.0.0.1] [--core-port 7866] [--studio-port 7865] [--work-dir <dir>] [--settings <path>] [--static-dir <dir>]
-  tokilife scan   <assets_dir> [--out <manifest.json>]`)
+  tokilife scan   <assets_dir> [--out <manifest.json>]
+  tokilife legacy-album <manager-init|probe|preview|apply|verify> [options]
+  tokilife manage  --config <manage_service.json> [--watch-stdin]
+  tokilife manage-init --config <manage_service.json> --instance-id <id> --core <url> --space <id> --manager-credential <path> --plugin-install <path>
+  tokilife bootstrap-local --config <core_service.local.json> [--credentials <credentials.local.json>] [--core http://127.0.0.1:7866] [--listen 127.0.0.1:7867] [--space local-space]
+  tokilife version | --version | -v
+`)
 }
 
 func envOrDefault(key, def string) string {
@@ -351,5 +395,73 @@ func runScan(args []string) int {
 		return 1
 	}
 	fmt.Printf("[扫描完成] 共收录 %d 条资产 -> %s\n", len(mf.Items), dest)
+	return 0
+}
+
+func runManage(args []string) int {
+	fs := flag.NewFlagSet("manage", flag.ContinueOnError)
+	watchStdin := fs.Bool("watch-stdin", false, "Stop when the host closes stdin")
+	configPath := fs.String("config", os.Getenv("TOKILIFE_MANAGE_CONFIG"), "Path to manage_service JSON config")
+	if err := fs.Parse(args); err != nil {
+		return 1
+	}
+	if *configPath == "" {
+		fmt.Fprintln(os.Stderr, "[error] --config is required (or set TOKILIFE_MANAGE_CONFIG)")
+		return 1
+	}
+	cfg, err := manage.LoadConfig(*configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[error] load manage config: %v\n", err)
+		return 1
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	srv, err := manage.New(cfg, manage.Options{Logger: logger})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[error] init manage service: %v\n", err)
+		return 1
+	}
+	ctx, stop := serviceContext(*watchStdin)
+	defer stop()
+	logger.Info("manage service listening", "addr", cfg.Listen)
+	if err := srv.ListenAndServe(ctx, cfg.Listen); err != nil {
+		fmt.Fprintf(os.Stderr, "[error] manage service exited: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runManageInit(args []string) int {
+	fs := flag.NewFlagSet("manage-init", flag.ContinueOnError)
+	configPath := fs.String("config", "", "Path to manage_service JSON config")
+	instanceID := fs.String("instance-id", "", "Trusted DSH instance identifier")
+	label := fs.String("label", "", "Optional label for the trusted DSH instance")
+	core := fs.String("core", "", "Fixed Core base URL")
+	space := fs.String("space", "", "Fixed management space_id")
+	managerCredential := fs.String("manager-credential", "", "Path to v2_manager.local.json")
+	pluginInstall := fs.String("plugin-install", "", "Path to write the DSH plugin installation authorization file")
+	listen := fs.String("listen", "", "Optional listen address (default 127.0.0.1:7867)")
+	publicBase := fs.String("public-base-url", "", "Optional public base URL (default http://<listen>)")
+	if err := fs.Parse(args); err != nil {
+		return 1
+	}
+	if *configPath == "" || *instanceID == "" || *core == "" || *space == "" || *managerCredential == "" || *pluginInstall == "" {
+		fmt.Fprintln(os.Stderr, "[error] --config, --instance-id, --core, --space, --manager-credential and --plugin-install are required")
+		return 1
+	}
+	if _, err := manage.InitInstall(manage.InitOptions{
+		ConfigPath:            *configPath,
+		InstanceID:            *instanceID,
+		Label:                 *label,
+		CoreBaseURL:           *core,
+		SpaceID:               *space,
+		ManagerCredentialFile: *managerCredential,
+		PluginInstallFile:     *pluginInstall,
+		Listen:                *listen,
+		PublicBaseURL:         *publicBase,
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "[error] init manage authorization: %v\n", err)
+		return 1
+	}
+	fmt.Printf("[manage-init] bound instance %s to space %s (config: %s)\n", *instanceID, *space, *configPath)
 	return 0
 }

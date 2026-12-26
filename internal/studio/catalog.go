@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	modelFlash    = "doubao-seedream-5-0-flash-260915"
-	modelFlagship = "doubao-seedream-5-5-261028"
+	legacyModelFlash = "doubao-seedream-5-0-flash-260915"
+	modelFlagship    = "doubao-seedream-5-5-261028"
 )
 
 // StudioModel defines a trusted model binding in Studio.
@@ -91,14 +91,13 @@ var DefaultChannel = StudioChannel{
 	Label:    "火山方舟",
 	KeyEnv:   "ARK_API_KEY",
 	Models: []StudioModel{
-		{ID: modelFlash, Label: "Seedream 5.0 Flash", ETAMin: 10, ETAMax: 15},
 		{ID: modelFlagship, Label: "Seedream 5.5 旗舰", ETAMin: 20, ETAMax: 30, HasTransparent: true, TransETAMin: 60, TransETAMax: 90},
 	},
 	StageModels: map[string]string{
 		"stage_1":  modelFlagship,
 		"stage_2":  modelFlagship,
-		"stage_3a": modelFlash,
-		"stage_3b": modelFlash,
+		"stage_3a": modelFlagship,
+		"stage_3b": modelFlagship,
 		"stage_4":  modelFlagship,
 	},
 	TimeoutFloor: 180,
@@ -114,10 +113,11 @@ func (c StudioChannel) CheckRoute(provider, channel string) error {
 	return nil
 }
 
-// Model resolves a model ID (or defaults to the first configured model).
+// Model resolves a model ID (empty or retired Flash IDs silently fall back to
+// the primary built-in Seedream 5.5 flagship model).
 func (c StudioChannel) Model(name string) (StudioModel, error) {
 	n := strings.TrimSpace(name)
-	if n == "" && len(c.Models) > 0 {
+	if (n == "" || config.IsDeprecatedFlashModel(n)) && len(c.Models) > 0 {
 		n = c.Models[0].ID
 	}
 	for _, m := range c.Models {
@@ -158,6 +158,10 @@ var TrafficLightRules = map[string][]string{
 	},
 }
 
+const selfiePrompt = "以图1严格锁定角色五官、发型、发饰与当前穿搭细节，以图2保持同一房间的装修风格、家具陈设、材质与室内光影氛围。竖屏前置镜头第一人称自拍视角，单臂自然伸向画面边缘之外，拍摄设备完全在画框外，画面中严禁出现手机或相机本体。角色贴近镜头呈半身近景构图，神态自然亲切看向镜头，背景自然带出同房间局部空间与柔和景深，保持2D细腻日系动漫质感，无第三人称远景监控感、无文字水印。"
+
+const povPrompt = "以图1参考角色当前服饰的衣袖面料、花纹、配色与随身小配饰，若提供图3（全身立绘/穿搭参考）则严格锁定全身服饰（含下装裙裤、袜鞋与袖口材质）完全一致，严禁出现角色脸部或正面人像；以图2保持同一房间的装修风格、家具朝向、摆设与室内光影氛围。生成竖屏第一人称不露脸日常随手拍视角（POV），镜头方向严格顺应图2空镜的自然空间透视与家具朝向（例如站在茶几或窗边面向室内景深，手持热饮杯、零食或日常小物，画面下方或侧边自然露出角色同款衣袖与手部细节），绝不出现脚朝向沙发靠背或倒坐家具的透视穿帮。全程保持统一2D细腻日系动漫插画画风，禁止向写实摄影质感漂移，无人物露脸、无文字水印。"
+
 // GetStages returns stage preset metadata bound to channel.StageModels.
 func GetStages(ch StudioChannel) []map[string]any {
 	rawStages := []map[string]any{
@@ -180,16 +184,16 @@ func GetStages(ch StudioChannel) []map[string]any {
 			"prompt_template": "严格保持图1的3D白模透视、机位角度与家具布局不变，参考图2的2D赛璐璐配色与光影质感，将其重绘为精致的2D二次元动漫室内无人空镜，画面中不出现任何人物，午后柔和自然光。",
 		},
 		{
-			"id": "stage_3b", "name": "阶段 3B · 常规日常融合", "short_name": "阶段3B 日常融合",
-			"size": "1920x1080", "transparent": false, "shot_mode": "fixed_plate", "scene_tag": "desk",
-			"description":     "复用正脸锚/全身立绘与 2D 空镜底板，批量低成本生成日常互动生活照。",
-			"prompt_template": "以图1作为角色身份与穿搭参考，以图2作为固定室内场景底板。角色自然融入图2的书桌前，坐在椅子上专注看屏幕，光影方向与室内暖光一致，保持2D赛璐璐平涂画风统一，无穿帮与多余肢体。",
+			"id": "stage_3b", "name": "阶段 3B · 第一人称自拍", "short_name": "阶段3B 第一人称自拍",
+			"size": "1200x1600", "transparent": false, "shot_mode": "same_room_reangle", "scene_tag": "desk",
+			"description":     "使用旗舰模型生成前置镜头第一人称自拍视角的竖屏近景，锁定同房间装修与时段光影。",
+			"prompt_template": selfiePrompt,
 		},
 		{
-			"id": "stage_4", "name": "阶段 4 · 高难交互/换机位特写", "short_name": "阶段4 特写交互",
-			"size": "1920x1080", "transparent": false, "shot_mode": "same_room_reangle", "scene_tag": "sofa",
-			"description":     "处理近景表情特写、复杂手部交互或同房间换机位构图。",
-			"prompt_template": "以图1锁定角色面部与发型，以图2保持同一房间装修风格与色调。切换为近景过肩/斜侧面特写机位，角色手持热饮微笑看向镜头，手部结构准确，表情生动自然，2D番剧级细腻光影。",
+			"id": "stage_4", "name": "阶段 4 · 第一人称随手拍", "short_name": "阶段4 第一人称随手拍",
+			"size": "1200x1600", "transparent": false, "shot_mode": "same_room_reangle", "scene_tag": "sofa",
+			"description":     "使用旗舰模型生成竖屏第一人称不露脸日常随手拍（POV），顺应空镜透视自然带出同款衣袖、穿搭与同房间生活细节。",
+			"prompt_template": povPrompt,
 		},
 	}
 	var out []map[string]any
@@ -228,22 +232,27 @@ func StarterRecipes(ch StudioChannel) []map[string]any {
 		},
 		{
 			id: "fullbody_transparent", stageID: "stage_2",
-			prompt: "严格保持图1中的角色面部特征、发色发型、瞳色与发饰完全一致。生成该角色的完整全身正面站姿立绘：下身搭配常服穿搭，姿态自然放松，双手轻垂身侧，完整露出头部到脚部无裁切，纯透明背景（RGBA），边缘干净无白边，无地面投影与水印。",
+			prompt: "严格保持图1中的角色面部特征、发色发型、瞳色与发饰完全一致。生成该角色的完整全身正面站姿立绘：以所选服装参考图（图2）的穿搭款式与配色为准（未提供时搭配简洁常服），姿态自然放松，双手轻垂身侧，完整露出头部到脚部无裁切，纯透明背景（RGBA），边缘干净无白边，无地面投影与水印。",
 			slots:  []recipeSlot{{ID: "face_anchor", Label: "已确认的正脸锚图", Required: true}, {ID: "outfit_ref", Label: "参考穿搭（可选）", Required: false}},
 		},
 		{
 			id: "life_photo", stageID: "stage_3b",
-			prompt: "参考图1的角色全身穿搭与五官细节，参考图2的固定室内空镜与午后光影布局。角色自然融入图2的室内环境，透视与比例真实协调，保持2D赛璐璐平涂画风统一，无穿帮与多余肢体。",
-			slots:  []recipeSlot{{ID: "fullbody_transparent", Label: "角色透明全身立绘", Required: true}, {ID: "scene_plate", Label: "固定机位 2D 空镜", Required: true}},
+			prompt: selfiePrompt,
+			slots:  []recipeSlot{{ID: "fullbody_transparent", Label: "角色透明全身立绘", Required: true}, {ID: "scene_plate", Label: "同房间 2D 空镜", Required: true}},
 		},
 		{
 			id: "life_photo_pro", stageID: "stage_4",
-			prompt: "参考图1的角色外貌、发型、五官与穿搭细节，参考图2的房间空镜与光影布局。生成电影感日系动漫生活照精修成片：可切换为窗边近景特写或自然互动构图，温暖光影洒在发丝与衣物上，手部与透视结构准确，无文字水印。",
-			slots:  []recipeSlot{{ID: "draft_or_character", Label: "阶段3打底图或角色立绘", Required: true}, {ID: "scene_or_constraint", Label: "2D 空镜 / 原机位约束", Required: true}},
+			prompt: povPrompt,
+			slots: []recipeSlot{
+				{ID: "draft_or_character", Label: "角色立绘或自拍（仅参考衣袖穿搭）", Required: true},
+				{ID: "scene_or_constraint", Label: "同房间 2D 空镜", Required: true},
+				{ID: "fullbody_outfit_ref", Label: "全身立绘 / 穿搭参考（可选，防下装漂移）", Required: false},
+			},
 		},
 	}
 
-	styleNote := "图2只参考其线条、平涂和阴影；勿沿用图2的五官、发色、发型、瞳色、服装或发饰。"
+	styleNoteFace := "图2只参考其线条、平涂和阴影；勿沿用图2的五官、发色、发型、瞳色、服装或发饰。"
+	styleNoteFullbody := "画风参考图（图3，未选穿搭图时为图2）只参考其线条、平涂和阴影；勿沿用画风参考图的五官、发色、发型、瞳色、服装或发饰。"
 	var out []map[string]any
 	for _, d := range defs {
 		st, ok := byStage[d.stageID]
@@ -252,8 +261,10 @@ func StarterRecipes(ch StudioChannel) []map[string]any {
 		}
 		hasStyle := d.id == "face_anchor" || d.id == "fullbody_transparent"
 		promptTpl := d.prompt
-		if hasStyle {
-			promptTpl = d.prompt + styleNote
+		if d.id == "face_anchor" {
+			promptTpl = d.prompt + styleNoteFace
+		} else if d.id == "fullbody_transparent" {
+			promptTpl = d.prompt + styleNoteFullbody
 		}
 		slots := make([]map[string]any, 0, len(d.slots))
 		for idx, sl := range d.slots {
