@@ -10,14 +10,14 @@ V1.2 可以把已有的 DeepSeek Harness（DSH）会话绑定到角色相册。�
 
 ## 开始使用
 
-**V1.2.0 已正式发布**（[发布说明](docs/RELEASE_V1.2.0.md)）。可通过 [npm](https://www.npmjs.com/package/dsh-tokilife)（`dsh-tokilife@1.2.0`）或 [GitHub Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.2.0) 获取 Windows x64 安装包。旧版 [V1.1.0](docs/RELEASE_V1.1.0.md) 使用旧版图库流程，升级前请先备份。
+**V1.2.1 已正式发布**（[发布说明](docs/RELEASE_V1.2.1.md)）。可通过 [npm](https://www.npmjs.com/package/dsh-tokilife)（`dsh-tokilife@1.2.1`）或 [GitHub Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.2.1) 获取 Windows x64 安装包。旧版 [V1.1.0](docs/RELEASE_V1.1.0.md) 使用旧版图库流程，升级前请先备份。
 
-1. 在 DSH 的「插件 → 添加插件」输入 `dsh-tokilife@1.2.0`，或按[安装与回滚指南](adapters/dsh/INSTALL_AND_ROLLBACK.md)解压 Windows x64 安装包并添加 `bundle/`，启用 TokiLife 后重启 DSH。
+1. 在 DSH 的「插件 → 添加插件」输入 `dsh-tokilife@1.2.1`，或按[安装与回滚指南](adapters/dsh/INSTALL_AND_ROLLBACK.md)解压 Windows x64 安装包并添加 `bundle/`，启用 TokiLife 后重启 DSH。
 2. 进入「设置 → TokiLife → 打开相册中心」。在「角色管理」新建角色相册，导入一张日常照片。已有旧版图库时，可先预览再确认导入。随包的 37 张样例图可供试用，安装不会替你授权或绑定会话。
 3. 在「聊天接入」选中角色，调整并保存权限，在「最近会话」中绑定目标对话。要发图，还需允许分享并开启相册的分享开关。绑定的 DSH 会话需使用标准模式（`standard`）或未限制工具白名单的预设；DSH 纯聊天（`chat`）预设仅放行联网工具，会拦截相册工具并由插件给出受限提示。
 4. 回到已绑定的会话，试试「找找上次在书桌前的照片，发一张给我」。未找到时可以继续聊天。申请补图需要单独授权，生成完成后不会自动发送。
 
-[项目状态](PROJECT_STATUS.md) · [DSH 工具与权限](adapters/dsh/README.md) · [路线图](docs/ROADMAP.md) · [素材出处与使用范围](ASSETS_NOTICE) · [软件许可](LICENSE)
+[项目状态](PROJECT_STATUS.md) · [DSH 工具与权限](adapters/dsh/README.md) · [运行与迁移](docs/specs/OPERATIONS.md) · [接口](docs/specs/API.md) · [数据与恢复](docs/specs/DATA.md) · [工坊与费用](docs/specs/STUDIO.md) · [素材出处与使用范围](ASSETS_NOTICE) · [软件许可](LICENSE)
 
 ## 多个会话共用相册
 
@@ -88,13 +88,13 @@ Invoke-RestMethod -Uri http://127.0.0.1:7866/healthz -Headers @{
 }
 ```
 
-使用 `Ctrl+C` 停止服务。回归测试使用 `go test -mod=readonly . ./cmd/... ./internal/...` 和 `npm.cmd --prefix adapters/dsh test`。运行跨进程用例前，将 `TOKILIFE_TEST_EXE` 指向临时构建的可执行文件。素材扫描和旧工具的迁移边界见 [Go 运行与旧架构审计](docs/GO_RUNTIME_AUDIT.md)。调用与媒体投递见 [Core HTTP API 契约](docs/CORE_HTTP_API_CONTRACT.md)。
+使用 `Ctrl+C` 停止服务。回归测试使用 `go test -mod=readonly . ./cmd/... ./internal/...` 和 `npm.cmd --prefix adapters/dsh test`。运行跨进程用例前，将 `TOKILIFE_TEST_EXE` 指向临时构建的可执行文件。素材扫描和旧工具的迁移边界见 [运行与迁移](docs/specs/OPERATIONS.md#migration)。调用与媒体投递见 [Core HTTP API 契约](docs/specs/API.md)。
 
 ## 参考素材与批量制作
 
-工坊提供三张默认空镜和三套穿搭参考。参考库可预览 18 套穿搭与 24 张空镜，高清原图随独立参考包提供。使用前请核对[参考图要求](docs/SEEDREAM_CHARACTER_PIPELINE.md#参考图入口红绿灯)与[素材授权](ASSETS_NOTICE)，将个人原图和 API 密钥保存在仓外。
+工坊提供三张默认空镜和三套穿搭参考。参考库可预览 18 套穿搭与 24 张空镜，高清原图随独立参考包提供。使用前请核对[参考图要求](docs/specs/STUDIO.md#references)与[素材授权](ASSETS_NOTICE)，将个人原图和 API 密钥保存在仓外。
 
-批量制作可参考[横屏素材工作流与历史预算](docs/SEEDREAM_CHARACTER_PIPELINE.md)。其中的白模、固定机位与互动镜头使用单独的批次配置。工坊单图默认值见上表。
+批量制作可参考[批次制作与费用](docs/specs/STUDIO.md)。其中的白模、固定机位与互动镜头使用单独的批次配置。工坊单图默认值见上表。
 
 ## 素材扫描与批次制作
 
@@ -104,12 +104,12 @@ Studio 的「批次 JSON」支持导入制作单和预估费用。成片可在�
 go run ./cmd/tokilife scan "path/to/assets"
 ```
 
-已有角色图库建议用 [按角色扫描](docs/GO_RUNTIME_AUDIT.md#素材扫描与旧清单) 保留已登记的素材和自定义字段。
+已有角色图库建议用 [按角色扫描](docs/specs/OPERATIONS.md#scan) 保留已登记的素材和自定义字段。
 
 ## 脱敏双 Skill 生产工作流（`.agents/skills/`）
 
 1. [上游角色卡工厂](.agents/skills/character-card-builder/SKILL.md) 依次交付经人工验收的正脸与透明全身立绘，并输出 `character_manifest.json`。
-2. [下游防撞景素材包工厂](.agents/skills/virtual-life-pack-builder/SKILL.md) 消费角色清单、透明立绘与空镜，按 5 类独立 `scene_tag`（`bed` / `desk` / `kitchen` / `sofa <= 20%` / `window_outdoor`）生成 `shotlist.json` 与含内心 OS 图文反差的 `events.json` 草案，再通过 Go 扫描入库。
+2. [下游防撞景素材包工厂](.agents/skills/virtual-life-pack-builder/SKILL.md) 消费角色清单、透明立绘与空镜，按 5 类独立 `scene_tag`（`bed` / `desk` / `kitchen` / `sofa <= 20%` / `window_outdoor`）生成 `shotlist.json` 与含内心 OS 图文反差的 `events.json` 草案，再通过 Go 扫描更新旧图库清单。要在 v2 相册使用，需另行导入。
 
 ## V1 衣橱与对镜试穿（旧协议）
 
@@ -117,4 +117,4 @@ go run ./cmd/tokilife scan "path/to/assets"
 
 `wear` 和预读（prefetch）用的 `context` 均返回 `reason=life_simulation_removed`。Core 不执行正式换装，也不通过预读选图、预留投递或写入角色生活状态。宿主应从自身的会话和作息信息取得上下文。
 
-[协议与清单字段](docs/CORE_HTTP_API_CONTRACT.md#衣橱与场景优先) · [沙盒镜头表](docs/V1_STARTER_PACK.md#试穿清单)
+[协议与清单字段](docs/specs/API.md#wardrobe) · [试穿检查](docs/specs/STUDIO.md#try-on)

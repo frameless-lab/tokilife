@@ -43,5 +43,5 @@
 ## 与 Go 素材扫描衔接
 
 1. 事件图片按 `<assets_dir>/<room>/<time_slot>/_events/<event_tag>/<file>` 放置。
-2. 新库运行 `go run ./cmd/tokilife scan "<assets_dir>"` 生成 `manifest.json`。已配置的角色用 [按角色扫描](../../../../docs/GO_RUNTIME_AUDIT.md#素材扫描与旧清单)。
+2. 新库运行 `go run ./cmd/tokilife scan "<assets_dir>"` 生成 `manifest.json`。已配置的角色用 [按角色扫描](../../../../docs/specs/OPERATIONS.md#scan)。
 3. 随后可在 `manifest.json` 中为事件条目补充自定义 `outfit`、`scene_tag`、`activity`、`keywords`；后续通过按角色扫描更新，保留已登记的自定义字段。

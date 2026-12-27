@@ -2,7 +2,7 @@
 
 ## 用户安装入口
 
-公开包名为 `dsh-tokilife`。用户可通过 npm 安装 `dsh-tokilife@1.2.0`，或下载 GitHub Release 的 Windows x64 ZIP，在 DSH 中安装解压后的 `bundle/`。参见[安装与回滚](../INSTALL_AND_ROLLBACK.md)和[相册接入](../README.md)。
+公开包名为 `dsh-tokilife`。用户可通过 npm 安装 `dsh-tokilife@1.2.1`，或下载 GitHub Release 的 Windows x64 ZIP，在 DSH 中安装解压后的 `bundle/`。参见[安装与回滚](../INSTALL_AND_ROLLBACK.md)和[相册接入](../README.md)。
 
 ## 发布包与运行代码的对应关系
 

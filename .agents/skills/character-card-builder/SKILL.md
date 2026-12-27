@@ -1,13 +1,13 @@
 ---
 name: character-card-builder
 description: >
-  用纯火山 Seedream 6 元档制作角色资产，从参考图定画风、洗正脸、生成透明全身立绘，
+  用火山 Seedream 制作角色资产，从参考图定画风、洗正脸、生成透明全身立绘，
   再交接 2D 空镜、日常生活场景与高难互动或特写制作。
 ---
 
 # Character Card Builder
 
-按需完成阶段 0–4。先读[公开工作流与预算](../../../docs/SEEDREAM_CHARACTER_PIPELINE.md)，出图时按阶段复制[提示词模板](references/seedream-stage-prompts.md)。默认使用 [Go Studio](../../../README.md#独立-core-http-服务) 的火山方舟配方；批次制作使用 Go Studio 的「批次 JSON」，旧工具迁移见[Go 运行与旧架构审计](../../../docs/GO_RUNTIME_AUDIT.md#旧工具迁移)。
+按需完成阶段 0–4。先读[公开工作流与预算](../../../docs/specs/STUDIO.md)，出图时按阶段复制[提示词模板](references/seedream-stage-prompts.md)。默认使用 [Go Studio](../../../README.md#独立-core-http-服务) 的火山方舟配方；批次制作使用 Go Studio 的「批次 JSON」，旧工具迁移见[运行与迁移](../../../docs/specs/OPERATIONS.md#migration)。
 
 ## 入口红绿灯
 
@@ -20,6 +20,8 @@ description: >
 工具不兜底极端违规原图。左右特征按人物自身左右记录，例如保留角色左侧发夹。第三方穿搭原图隔离在仓外，获准公开的出处仅在 README 或 CREDITS 标注。
 
 ## 路由与验收顺序
+
+以下阶段编号、横屏镜头、价格和耗时沿用历史批次记录。制作 v1.2 单图时按[工坊现行流程](../../../docs/specs/STUDIO.md)选择模型和尺寸，按参考图数量与像素重新估价。
 
 - **阶段 0**　默认用 [原创画风锚](assets/style-anchor.png)。另制用 5.5、`1536x1536`。选择 1:1 平视素颜胸像、中性白平衡、无帽子/兽耳/夸张配饰。输入已是干净的二次元赛璐璐立绘时，画风锚可省略。
 - **阶段 1**　固定 5.5、`1536x1536`。原图锁身份，画风锚只管线条与上色，双图时明令禁止继承锚图的发色、发型、瞳色与衣着。始终输出 1:1 正面平视胸像，头顶留白、保留完整下巴、双肩和上胸，纯浅灰白素底。单独交正脸作人工验收，通过后才进入阶段 2，连续批产同样保留此闸门。

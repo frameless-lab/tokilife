@@ -166,3 +166,142 @@ func TestInvalidPlans(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioBusyLockReleasedBeforeTerminalStatusVisible(t *testing.T) {
+	t.Setenv("ARK_API_KEY", "mock-local-only")
+	root := t.TempDir()
+	output := base64.StdEncoding.EncodeToString(makeTestPNG(t, 32, 32))
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		if strings.HasPrefix(body["prompt"].(string), "fail-") {
+			w.WriteHeader(503)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"b64_json": output}}})
+	}))
+	defer mock.Close()
+	cfg := imagegen.DefaultProvidersConfig()
+	pc := cfg.Providers[config.SeedreamProvider]
+	pc.BaseURL = mock.URL
+	cfg.Providers[config.SeedreamProvider] = pc
+	s, err := New(Options{ProviderConfig: cfg, DefaultWorkDir: root, HTTPClient: mock.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	url := ts.URL + "/api/studio/"
+
+	for i := 0; i < 20; i++ {
+		wantStatus := "done"
+		prompt := "ok-" + string(rune('a'+i%26))
+		if i%2 == 1 {
+			wantStatus = "error"
+			prompt = "fail-" + string(rune('a'+i%26))
+		}
+		q := map[string]any{
+			"mode":    "single",
+			"model":   modelFlagship,
+			"size":    "1200x1600",
+			"prompt":  prompt,
+			"shot_id": "rapid-" + string(rune('a'+i%26)),
+		}
+		_, est := doJSON(t, "POST", url+"estimate", q, nil)
+		if est["ok"] != true || est["plan_id"] == nil {
+			t.Fatalf("iter %d estimate failed: %v", i, est)
+		}
+		q["plan_id"] = est["plan_id"]
+		resp, j := doJSON(t, "POST", url+"jobs", q, nil)
+		if resp.StatusCode != http.StatusOK || j["ok"] != true {
+			t.Fatalf("iter %d immediate submit after prior terminal status failed (%d): %v", i, resp.StatusCode, j)
+		}
+		jobID := j["job_id"].(string)
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			_, r := doJSON(t, "GET", url+"jobs/"+jobID, nil, nil)
+			job := r["job"].(map[string]any)
+			st := job["status"].(string)
+			if st == "done" || st == "error" {
+				if st != wantStatus {
+					t.Fatalf("iter %d status=%s want %s (%v)", i, st, wantStatus, job)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("iter %d timed out waiting for terminal status", i)
+			}
+			time.Sleep(1 * time.Millisecond)
+		}
+	}
+
+	// Verify Job A's exit cleanup cannot clear Job B's directory lock when B starts immediately.
+	holdB := make(chan struct{})
+	bStarted := make(chan struct{}, 1)
+	mockHold := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["prompt"] == "hold-b" {
+			select {
+			case bStarted <- struct{}{}:
+			default:
+			}
+			<-holdB
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"b64_json": output}}})
+	}))
+	defer mockHold.Close()
+	cfgHold := imagegen.DefaultProvidersConfig()
+	pcHold := cfgHold.Providers[config.SeedreamProvider]
+	pcHold.BaseURL = mockHold.URL
+	cfgHold.Providers[config.SeedreamProvider] = pcHold
+	s2, err := New(Options{ProviderConfig: cfgHold, DefaultWorkDir: t.TempDir(), HTTPClient: mockHold.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Shutdown()
+	ts2 := httptest.NewServer(s2.Handler())
+	defer ts2.Close()
+	url2 := ts2.URL + "/api/studio/"
+
+	submit := func(shotID, prompt string) (*http.Response, map[string]any) {
+		q := map[string]any{"mode": "single", "model": modelFlagship, "size": "1200x1600", "prompt": prompt, "shot_id": shotID}
+		_, est := doJSON(t, "POST", url2+"estimate", q, nil)
+		q["plan_id"] = est["plan_id"]
+		return doJSON(t, "POST", url2+"jobs", q, nil)
+	}
+	respA, jA := submit("shot-a", "fast-a")
+	if respA.StatusCode != http.StatusOK {
+		t.Fatalf("job A submit failed: %d %v", respA.StatusCode, jA)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		_, r := doJSON(t, "GET", url2+"jobs/"+jA["job_id"].(string), nil, nil)
+		if r["job"].(map[string]any)["status"] == "done" {
+			break
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+	respB, jB := submit("shot-b", "hold-b")
+	if respB.StatusCode != http.StatusOK {
+		t.Fatalf("job B immediate submit failed: %d %v", respB.StatusCode, jB)
+	}
+	<-bStarted
+	respC, jC := submit("shot-c", "concurrent-c")
+	if respC.StatusCode != http.StatusConflict {
+		close(holdB)
+		t.Fatalf("expected 409 while job B holds lock, got %d: %v", respC.StatusCode, jC)
+	}
+	close(holdB)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		_, r := doJSON(t, "GET", url2+"jobs/"+jB["job_id"].(string), nil, nil)
+		if r["job"].(map[string]any)["status"] == "done" {
+			break
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+}

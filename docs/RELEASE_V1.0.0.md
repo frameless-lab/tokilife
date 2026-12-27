@@ -13,4 +13,4 @@ TokiLife · 朝夕见为 DeepSeek Harness 提供本地视觉相册。聊天里�
 
 - Go Core 和 Studio 可由 DSH 在本机统一启动。软件采用 MIT 许可，主题图、插画样例与第三方角色出处见素材说明。 [软件许可](../LICENSE) · [素材出处](../ASSETS_NOTICE)
 - 自动补图默认关闭。使用时需要在 Studio 里设置生图服务并明确确认计费。
-- 部分 DSH 包与配置标识保留历史名称，便于现有安装识别与回滚。AstrBot、飞书和新增上游状态接口归入后续版本。 [后续路线图](ROADMAP.md)
+- 部分 DSH 包与配置标识保留历史名称，便于现有安装识别与回滚。AstrBot、飞书和新增上游状态接口归入后续版本。 [当前运行与迁移指南](specs/OPERATIONS.md)

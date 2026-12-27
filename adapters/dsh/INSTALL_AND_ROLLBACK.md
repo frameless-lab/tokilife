@@ -2,7 +2,7 @@
 
 ## 首次安装
 
-V1.2.0 公开包名为 `dsh-tokilife`。推荐在 DSH 插件页直接安装 `dsh-tokilife@1.2.0`，或从 [GitHub Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.2.0) 下载 Windows x64 安装包。旧版 `1.1.0` 使用旧版图库与预设流程。
+V1.2.1 公开包名为 `dsh-tokilife`。推荐在 DSH 插件页直接安装 `dsh-tokilife@1.2.1`，或从 [GitHub Release](https://github.com/frameless-lab/tokilife/releases/tag/v1.2.1) 下载 Windows x64 安装包。旧版 `1.1.0` 使用旧版图库与预设流程。
 
 1. 核对 ZIP 校验值并解压，确认 `bundle/` 直接包含 `package.json`、`cordis.patch.yml` 和 `bin/tokilife.exe`。在 DSH 插件页添加该目录，也可请 DSH 助手用 `plugin_manager` 的 `install_bundle` 安装该目录的完整路径。
 2. 启用 TokiLife，完全退出并重启 DSH。默认同机安装在用户主目录的 `.tokilife` 下准备配置、凭据和状态。首次启动时空的旧版图库可从随包的 37 张样例初始化。V1.2 角色相册需要手动建立或导入。

@@ -40,15 +40,15 @@ description: >
 ## 端到端执行步骤
 
 1. **生成 `shotlist.json`**：每条镜头必须携带全局唯一 `shot_id`、显式 `shot_mode`（`fixed_plate` 固定底板原机位 / `same_room_reangle` 同房间换机位）、`room`、`time_slot`、`outfit`、`scene_tag`、`target_filename`、`ref_images`（数组顺序严格对应 prompt 中的“图1/图2/图3”）及 `prompt`。
-2. **按阶段分路由和估算费用**
+2. **按阶段分路由和估算费用（以下仅为历史横屏批次配方，单图按工坊默认值）**
    - 阶段 3A 精绘空镜用 `doubao-seedream-5-5-261028`、`1920x1080`。锁原机位、透视与家具位置，重绘材质和光影。
    - 阶段 3B 固定机位柔光日常用 `doubao-seedream-5-0-flash-260915`、`1920x1080`（¥0.12/张，11–12 秒）。仅传透明全身立绘与 2D 空镜，禁止混传阶段 1 旧衣正脸。写一个明确主动动作，禁用「双手自然垂放」等复刻立绘的描述。
    - 阶段 4 强方向光、坐卧交互和同房间近景用 `doubao-seedream-5-5-261028`、`1920x1080`（阶段 3A、4 均为 ¥0.23/张，17–22 秒）。近景用单张 2D 空镜推演机位。坐沙发、上床等交互须写明「脱掉鞋履只穿袜子」。
-   - 在总镜头上核对防撞景矩阵，然后按模型拆分清单，在 Studio 预估费用。[实扣与预算](../../../docs/SEEDREAM_CHARACTER_PIPELINE.md#模型实扣与耗时基准)
+   - 在总镜头上核对防撞景矩阵，然后按模型拆分清单，在 Studio 预估费用。[估价与预算](../../../docs/specs/STUDIO.md#cost)
 3. **执行批产、断点续跑与单点返工**
    - 在 [Go Studio](../../../README.md#独立-core-http-服务) 选择「批次 JSON」，导入清单，为每批选择模型及独立输出目录。续跑前核对估价中的待产和跳过镜头。
-   - 从工坊成片预览选择要返工的镜头；批量任务使用 Go Studio 的「批次 JSON」。V1.1.1 已移除旧 Python 无人值守 CLI 与独立离线 HTML 导出，详见[旧工具迁移](../../../docs/GO_RUNTIME_AUDIT.md#旧工具迁移)。
-4. **归档验图与入库**：在 Studio 重建归档，核对 `validation_report.json`、`contact_sheet.png` 和画廊。对已配置角色，按 [Go 托管扫描](../../../docs/GO_RUNTIME_AUDIT.md#素材扫描与旧清单) 入库，保留已有的自定义 `outfit` 与 `scene_tag`。
+   - 从工坊成片预览选择要返工的镜头；批量任务使用 Go Studio 的「批次 JSON」。V1.1.1 已移除旧 Python 无人值守 CLI 与独立离线 HTML 导出，详见[旧工具迁移](../../../docs/specs/OPERATIONS.md#migration)。
+4. **归档验图与入库**：在 Studio 重建归档，核对 `validation_report.json`、`contact_sheet.png` 和画廊。对已配置角色，按 [Go 托管扫描](../../../docs/specs/OPERATIONS.md#scan) 更新旧清单，v2 相册另行导入，保留已有的自定义 `outfit` 与 `scene_tag`。
 5. **生成 `events.json` 草案（含内心 OS 图文反差槽位）**：按 [references/events-and-inner-os.md](references/events-and-inner-os.md) 为特殊事件/彩蛋写入 `scene_tag` 与 `inner_os_contrast` / `prompt_hint`。
 
 ## 参考文档（自闭环）

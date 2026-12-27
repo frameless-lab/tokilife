@@ -92,7 +92,7 @@ type StudioServer struct {
 	mux *http.ServeMux
 
 	submitMu sync.Mutex
-	busy     map[string]bool
+	busy     map[string]string
 	jobsMu   sync.Mutex
 	jobs     map[string]map[string]any
 	jobsCtx  context.Context
@@ -140,7 +140,7 @@ func New(opts Options) (*StudioServer, error) {
 	s := &StudioServer{
 		workDir:            absWork,
 		defaultCharacterID: firstNonEmpty(opts.DefaultCharacterID, config.DefaultCharacterID),
-		busy:               map[string]bool{},
+		busy:               map[string]string{},
 		staticDir:          strings.TrimSpace(opts.StaticDir),
 		settings:           settingsStore,
 		channel:            ch,
@@ -1533,7 +1533,7 @@ func (s *StudioServer) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dirKey := strings.ToLower(filepath.Clean(workPath))
-	if s.busy[dirKey] {
+	if s.busy[dirKey] != "" {
 		writeError(w, http.StatusConflict, "此目录有任务进行中，请等待完成后再提交。")
 		return
 	}
@@ -1586,11 +1586,17 @@ func (s *StudioServer) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "无法写入工作目录的 _jobs 文件夹。请检查写入权限和剩余空间，未开始生成。")
 		return
 	}
-	s.busy[dirKey] = true
+	s.busy[dirKey] = jobID
 	s.jobs[jobID] = job
 	s.jobsCh <- func() {
-		defer func() { s.submitMu.Lock(); delete(s.busy, dirKey); s.submitMu.Unlock() }()
-		s.executeJob(jobID, req, workPath, apiKey, shots)
+		defer func() {
+			s.submitMu.Lock()
+			if s.busy[dirKey] == jobID {
+				delete(s.busy, dirKey)
+			}
+			s.submitMu.Unlock()
+		}()
+		s.executeJob(jobID, dirKey, req, workPath, apiKey, shots)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
@@ -1599,7 +1605,7 @@ func (s *StudioServer) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *StudioServer) executeJob(jobID string, req jobRequest, workPath, apiKey string, shots []plannedShot) {
+func (s *StudioServer) executeJob(jobID, dirKey string, req jobRequest, workPath, apiKey string, shots []plannedShot) {
 	started := time.Now()
 	update := func(fields map[string]any, logMsg string) {
 		s.jobsMu.Lock()
@@ -1614,6 +1620,42 @@ func (s *StudioServer) executeJob(jobID string, req jobRequest, workPath, apiKey
 		snap := cloneAnyMap(job)
 		s.jobsMu.Unlock()
 		saveJobAtomic(workPath, snap)
+	}
+	// Persist terminal state and clear s.busy[dirKey] before exposing "done"/"error"
+	// to handleGetJob, keeping canonical submitMu -> jobsMu lock order.
+	finish := func(fields map[string]any, logMsg string) {
+		s.jobsMu.Lock()
+		snap := cloneAnyMap(s.jobs[jobID])
+		for k, v := range fields {
+			snap[k] = v
+		}
+		if logMsg != "" {
+			logs, _ := snap["logs"].([]string)
+			nextLogs := make([]string, len(logs)+1)
+			copy(nextLogs, logs)
+			nextLogs[len(logs)] = logMsg
+			snap["logs"] = nextLogs
+		}
+		s.jobsMu.Unlock()
+		if err := saveJobAtomic(workPath, snap); err != nil {
+			s.logger.Warn("Studio failed to persist terminal job state", "job_id", jobID, "error", err)
+		}
+
+		s.submitMu.Lock()
+		s.jobsMu.Lock()
+		if s.busy[dirKey] == jobID {
+			delete(s.busy, dirKey)
+		}
+		job := s.jobs[jobID]
+		for k, v := range fields {
+			job[k] = v
+		}
+		if logMsg != "" {
+			logs, _ := job["logs"].([]string)
+			job["logs"] = append(logs, logMsg)
+		}
+		s.jobsMu.Unlock()
+		s.submitMu.Unlock()
 	}
 
 	update(map[string]any{"status": "running"}, "任务启动")
@@ -1640,7 +1682,7 @@ func (s *StudioServer) executeJob(jobID string, req jobRequest, workPath, apiKey
 		if apiKey != "" {
 			msg = strings.ReplaceAll(msg, apiKey, "****")
 		}
-		update(map[string]any{"status": "error", "error": msg, "elapsed_seconds": round2(time.Since(started).Seconds())}, "[错误] "+msg)
+		finish(map[string]any{"status": "error", "error": msg, "elapsed_seconds": round2(time.Since(started).Seconds())}, "[错误] "+msg)
 	}
 	var results []*imagegen.GenerateResult
 	var summary map[string]any
@@ -1711,7 +1753,7 @@ func (s *StudioServer) executeJob(jobID string, req jobRequest, workPath, apiKey
 		result["result"] = results[0]
 	}
 	elapsed := round2(time.Since(started).Seconds())
-	update(map[string]any{"status": "done", "completed": completed, "elapsed_seconds": elapsed, "result": result}, fmt.Sprintf("任务完成（耗时 %.2fs）", elapsed))
+	finish(map[string]any{"status": "done", "completed": completed, "elapsed_seconds": elapsed, "result": result}, fmt.Sprintf("任务完成（耗时 %.2fs）", elapsed))
 }
 
 // 23. GET /api/studio/jobs/{job_id}
@@ -1925,7 +1967,7 @@ func (s *StudioServer) handleRebuildGallery(w http.ResponseWriter, r *http.Reque
 	}
 	s.submitMu.Lock()
 	defer s.submitMu.Unlock()
-	if s.busy[strings.ToLower(filepath.Clean(target))] {
+	if s.busy[strings.ToLower(filepath.Clean(target))] != "" {
 		writeError(w, http.StatusConflict, "请等待生成完成再重建画廊")
 		return
 	}
